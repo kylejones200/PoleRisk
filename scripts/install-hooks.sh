@@ -52,76 +52,67 @@ print_warning() {
 # Track if any checks failed
 FAILED=0
 
-# Check if we're in a virtual environment, if not, try to use one
-if [ -z "$VIRTUAL_ENV" ]; then
-    if [ -d "venv" ]; then
-        print_info "Activating virtual environment..."
-        source venv/bin/activate
-    elif [ -d ".venv" ]; then
-        print_info "Activating virtual environment..."
-        source .venv/bin/activate
+# Check if uv is available
+if ! command -v uv &> /dev/null; then
+    # Try common uv locations
+    if [ -f "$HOME/.local/bin/uv" ]; then
+        UV_CMD="$HOME/.local/bin/uv"
+    elif [ -f "$HOME/.cargo/bin/uv" ]; then
+        UV_CMD="$HOME/.cargo/bin/uv"
     else
-        print_warning "No virtual environment found. Make sure dependencies are installed."
+        print_error "uv is not installed or not in PATH!"
+        print_error "Install with: curl -LsSf https://astral.sh/uv/install.sh | sh"
+        exit 1
     fi
+else
+    UV_CMD="uv"
+fi
+
+# Ensure dependencies are synced
+print_info "Syncing dependencies with uv..."
+if ! "$UV_CMD" sync --frozen --group dev &>/dev/null; then
+    print_warning "Failed to sync dependencies. Attempting to sync..."
+    "$UV_CMD" sync --group dev || {
+        print_error "Failed to sync dependencies with uv!"
+        print_error "Run: uv sync --group dev"
+        exit 1
+    }
 fi
 
 # 1. Check code formatting with black
 print_info "Checking code formatting with black..."
-if command -v black &> /dev/null; then
-    if black --check polerisk tests 2>/dev/null; then
-        print_info "Code formatting is correct!"
-    else
-        print_error "Code formatting issues found!"
-        print_error "Run: black polerisk tests"
-        FAILED=1
-    fi
+if "$UV_CMD" run black --check polerisk tests 2>/dev/null; then
+    print_info "Code formatting is correct!"
 else
-    print_warning "black not installed. Skipping formatting check."
-    print_warning "Install with: pip install black"
+    print_error "Code formatting issues found!"
+    print_error "Run: uv run black polerisk tests"
+    FAILED=1
 fi
 
-# 2. Check linting with flake8
-print_info "Checking code style with flake8..."
-if command -v flake8 &> /dev/null; then
-    if flake8 polerisk --count --select=E9,F63,F7,F82 --show-source --statistics 2>/dev/null; then
-        if flake8 polerisk --count --exit-zero --max-complexity=10 --max-line-length=88 --statistics 2>/dev/null; then
-            print_info "Linting passed!"
-        else
-            print_error "Linting issues found!"
-            FAILED=1
-        fi
+# 2. Check linting with ruff
+print_info "Checking code style with ruff..."
+if "$UV_CMD" run ruff check polerisk --select=E9,F63,F7,F82 2>/dev/null; then
+    if "$UV_CMD" run ruff check polerisk --exit-zero 2>/dev/null; then
+        print_info "Linting passed!"
     else
-        print_error "Critical linting errors found!"
-        FAILED=1
+        print_warning "Linting issues found (non-blocking)"
     fi
 else
-    print_warning "flake8 not installed. Skipping linting check."
-    print_warning "Install with: pip install flake8"
+    print_error "Critical linting errors found!"
+    FAILED=1
 fi
 
 # 3. Optional: Type checking with mypy (warn only, don't fail)
 print_info "Running type checking with mypy..."
-if command -v mypy &> /dev/null; then
-    if mypy polerisk --ignore-missing-imports 2>/dev/null; then
-        print_info "Type checking passed!"
-    else
-        print_warning "Type checking found issues (non-blocking)"
-    fi
+if "$UV_CMD" run mypy polerisk --ignore-missing-imports 2>/dev/null; then
+    print_info "Type checking passed!"
 else
-    print_warning "mypy not installed. Skipping type checking."
-    print_warning "Install with: pip install mypy"
+    print_warning "Type checking found issues (non-blocking)"
 fi
 
 # 4. Run tests
 print_info "Running tests with pytest..."
-if ! command -v pytest &> /dev/null; then
-    print_error "pytest is not installed!"
-    print_error "Install with: pip install -e '.[dev]'"
-    FAILED=1
-elif pytest tests/ -v --tb=short 2>&1 | grep -q "ModuleNotFoundError"; then
-    print_warning "Some test dependencies are missing. Tests skipped."
-    print_warning "To run full tests, install dependencies: pip install -e '.[dev]'"
-elif ! pytest tests/ -v --tb=short 2>/dev/null; then
+if ! "$UV_CMD" run pytest tests/ -v --tb=short 2>/dev/null; then
     print_error "Tests failed!"
     FAILED=1
 else
@@ -149,9 +140,11 @@ echo "Pre-push hook installed successfully!"
 echo ""
 echo "The hook will now run before each push:"
 echo "  - Black code formatting check"
-echo "  - Flake8 linting check"
+echo "  - Ruff linting check"
 echo "  - Mypy type checking (warn only)"
 echo "  - Pytest tests"
+echo ""
+echo "All checks use uv for dependency management."
 echo ""
 echo "To disable the hook temporarily, run:"
 echo "  git push --no-verify"
