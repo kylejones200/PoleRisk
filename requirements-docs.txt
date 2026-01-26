@@ -1,3 +1,8 @@
+# LEGACY FILE - This file is kept for backward compatibility only.
+# The source of truth for dependencies is now pyproject.toml and uv.lock.
+# Use `uv sync --extra docs` instead of `pip install -r requirements-docs.txt`
+# See MIGRATION_UV.md for migration instructions.
+
 Sphinx>=4.2.0
 sphinx-rtd-theme>=1.0.0
 sphinx-autodoc-typehints>=1.15.2

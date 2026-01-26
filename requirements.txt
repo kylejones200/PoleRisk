@@ -1,3 +1,8 @@
+# LEGACY FILE - This file is kept for backward compatibility only.
+# The source of truth for dependencies is now pyproject.toml and uv.lock.
+# Use `uv sync` instead of `pip install -r requirements.txt`
+# See MIGRATION_UV.md for migration instructions.
+
 numpy>=1.21.0
 pandas>=1.3.0
 scipy>=1.7.0

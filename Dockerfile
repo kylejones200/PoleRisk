@@ -1,5 +1,5 @@
 # Multi-stage build for polerisk platform
-FROM python:3.10-slim as builder
+FROM python:3.12-slim as builder
 
 # Install system dependencies
 RUN apt-get update && apt-get install -y \
@@ -11,6 +11,9 @@ RUN apt-get update && apt-get install -y \
     pkg-config \
     && rm -rf /var/lib/apt/lists/*
 
+# Install uv
+COPY --from=ghcr.io/astral-sh/uv:latest /uv /usr/local/bin/uv
+
 # Install Rust for building extensions
 RUN curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y
 ENV PATH="/root/.cargo/bin:${PATH}"
@@ -19,24 +22,23 @@ ENV PATH="/root/.cargo/bin:${PATH}"
 WORKDIR /app
 
 # Copy dependency files
-COPY requirements.txt pyproject.toml setup.py ./
+COPY pyproject.toml uv.lock ./
 COPY polerisk_rs/ ./polerisk_rs/
 
-# Install Python dependencies
-RUN pip install --no-cache-dir --upgrade pip setuptools wheel
-RUN pip install --no-cache-dir -r requirements.txt
+# Install Python dependencies using uv
+RUN uv sync --frozen --no-dev
 
 # Build Rust extensions
 WORKDIR /app/polerisk_rs
-RUN pip install maturin
-RUN maturin build --release
-RUN pip install target/wheels/*.whl
+RUN uv run pip install maturin
+RUN uv run maturin build --release
+RUN uv run pip install target/wheels/*.whl
 
 # Return to app directory
 WORKDIR /app
 
 # Production stage
-FROM python:3.10-slim as production
+FROM python:3.12-slim as production
 
 # Install runtime system dependencies
 RUN apt-get update && apt-get install -y \
@@ -51,7 +53,7 @@ RUN groupadd -r polerisk && useradd -r -g polerisk polerisk
 WORKDIR /app
 
 # Copy Python packages from builder
-COPY --from=builder /usr/local/lib/python3.10/site-packages /usr/local/lib/python3.10/site-packages
+COPY --from=builder /usr/local/lib/python3.12/site-packages /usr/local/lib/python3.12/site-packages
 COPY --from=builder /usr/local/bin /usr/local/bin
 
 # Copy application code
@@ -64,7 +66,7 @@ RUN mkdir -p data output uploads logs && \
     chown -R polerisk:polerisk /app
 
 # Switch to non-root user
-USER soilmoisture
+USER polerisk
 
 # Set environment variables
 ENV PYTHONPATH="/app:${PYTHONPATH}"

@@ -37,15 +37,37 @@ When reporting issues, please include:
 
 ## Development Setup
 
-1. Create a virtual environment:
+1. Install uv (if not already installed):
    ```bash
-   python -m venv venv
-   source venv/bin/activate  # On Windows use `venv\Scripts\activate`
+   curl -LsSf https://astral.sh/uv/install.sh | sh
    ```
 
-2. Install development dependencies:
+2. Clone the repository and install dependencies:
    ```bash
-   pip install -r requirements.txt
+   git clone https://github.com/kylejones200/polerisk.git
+   cd polerisk
+   uv sync --group dev
+   ```
+
+   This will:
+   - Create a virtual environment automatically
+   - Install all runtime dependencies
+   - Install all development dependencies (pytest, black, ruff, etc.)
+
+3. Run tests:
+   ```bash
+   uv run pytest
+   ```
+
+4. Run linting:
+   ```bash
+   uv run ruff check .
+   ```
+
+5. Format code:
+   ```bash
+   uv run black .
+   uv run isort .
    ```
 
 ## License

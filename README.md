@@ -40,7 +40,13 @@ Reporting & Visualization
 ## Installation
 
 ```bash
-pip install polerisk
+uv pip install polerisk
+```
+
+Or if you're using uv for project management:
+
+```bash
+uv sync
 ```
 
 The package includes the following dependencies:
@@ -53,22 +59,33 @@ Install additional capabilities based on your needs:
 
 ```bash
 # For enhanced performance (Numba JIT compilation)
-pip install polerisk[performance]
+uv pip install polerisk[performance]
 
 # For machine learning features (TensorFlow, PyTorch)
-pip install polerisk[ml]
+uv pip install polerisk[ml]
 
 # For deep learning anomaly detection
-pip install anomaly-detection-toolkit[deep]
+uv pip install anomaly-detection-toolkit[deep]
 
 # For web dashboard
-pip install polerisk[web]
+uv pip install polerisk[web]
 
 # For cloud deployment
-pip install polerisk[cloud]
+uv pip install polerisk[cloud]
 
 # Install everything
-pip install polerisk[all]
+uv pip install polerisk[all]
+```
+
+Or with uv project management:
+
+```bash
+# Install with optional dependencies
+uv sync --extra performance
+uv sync --extra ml
+uv sync --extra web
+uv sync --extra cloud
+uv sync --extra all
 ```
 
 ## Quick Start
@@ -243,7 +260,15 @@ MIT License - Free for commercial and personal use.
 Ready to optimize your pole maintenance?
 
 ```bash
-pip install polerisk
+uv pip install polerisk
+```
+
+Or clone the repository and use uv:
+
+```bash
+git clone https://github.com/kylejones200/polerisk.git
+cd polerisk
+uv sync
 ```
 
 [Get Started](https://polerisk.readthedocs.io/quickstart) | [View Examples](https://github.com/kylejones200/polerisk/tree/main/examples) | [API Reference](https://polerisk.readthedocs.io/api)

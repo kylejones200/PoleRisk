@@ -1,0 +1,52 @@
+name: Tests
+
+on:
+  push:
+    branches: [ main, develop ]
+  pull_request:
+    branches: [ main, develop ]
+
+jobs:
+  test:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      matrix:
+        # Test on Linux (primary deployment target) and macOS (common dev environment)
+        # Windows excluded - users can test locally if needed, saves CI time
+        os: [ubuntu-latest, macos-latest]
+        python-version: ["3.12", "3.13"]
+
+    steps:
+    - uses: actions/checkout@v4
+    
+    - name: Install uv
+      uses: astral-sh/setup-uv@v5
+      with:
+        version: "latest"
+    
+    - name: Set up Python ${{ matrix.python-version }}
+      uses: actions/setup-python@v4
+      with:
+        python-version: ${{ matrix.python-version }}
+    
+    - name: Install dependencies
+      run: |
+        uv sync --frozen --group dev
+    
+    - name: Run tests
+      run: |
+        uv run pytest
+    
+    - name: Check code formatting
+      run: |
+        uv run black --check polerisk tests
+    
+    - name: Run linting
+      run: |
+        uv run ruff check polerisk tests
+    
+    - name: Run type checking
+      run: |
+        uv run mypy polerisk --ignore-missing-imports
+      continue-on-error: true  # Don't fail on type errors - many are from missing stubs
+
