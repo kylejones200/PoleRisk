@@ -268,7 +268,7 @@ def example_4_integration_with_pole_health():
     
     # Combine insights
     if network_analysis.is_anomalous:
-        print(f"\n⚠️  Warning: Network analysis indicates anomalous pattern in soil moisture time series.")
+        print(f"\nWarning: Network analysis indicates anomalous pattern in soil moisture time series.")
         print(f"   This may indicate unusual degradation patterns or environmental stress.")
     
     return health_metrics, network_analysis
@@ -297,11 +297,11 @@ if __name__ == "__main__":
         print("=" * 80)
         
     except ImportError as e:
-        print(f"\n❌ Error: Required library not installed: {e}")
+        print(f"\nError: Required library not installed: {e}")
         print("\nPlease install required dependencies:")
         print("  pip install ts2net signalplot")
     except Exception as e:
-        print(f"\n❌ Error running examples: {e}")
+        print(f"\nError running examples: {e}")
         import traceback
         traceback.print_exc()
 

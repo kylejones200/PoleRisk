@@ -145,13 +145,13 @@ uv sync --extra all
 
 ## File Changes
 
-- ✅ `pyproject.toml` - Updated with all dependencies using PEP 621 format
-- ✅ `uv.lock` - Generated lock file for reproducible builds
-- ⚠️ `requirements*.txt` - Marked as legacy (kept for backward compatibility)
-- ✅ `.github/workflows/*.yml` - Updated to use uv
-- ✅ `Dockerfile` - Updated to use uv
-- ✅ `README.md` - Updated installation instructions
-- ✅ `CONTRIBUTING.md` - Updated development setup instructions
+- `pyproject.toml` - Updated with all dependencies using PEP 621 format
+- `uv.lock` - Generated lock file for reproducible builds
+- `requirements*.txt` - Marked as legacy (kept for backward compatibility)
+- `.github/workflows/*.yml` - Updated to use uv
+- `Dockerfile` - Updated to use uv
+- `README.md` - Updated installation instructions
+- `CONTRIBUTING.md` - Updated development setup instructions
 
 ## Legacy Files
 
