@@ -466,3 +466,4 @@ class EnsembleForecaster:
 
         finally:
             self.test_size = original_test_size
+

@@ -1,9 +1,12 @@
 """
 Visualization tools for utility pole health assessment and maintenance planning.
+
+Now uses Polars for data operations and converts to pandas only at the
+matplotlib/seaborn boundary using adapters.
 """
 
 import numpy as np
-import pandas as pd
+import polars as pl
 import matplotlib.pyplot as plt
 import seaborn as sns
 import signalplot
@@ -15,6 +18,15 @@ warnings.filterwarnings("ignore")
 
 # Apply SignalPlot minimalist defaults
 signalplot.apply()
+
+from .._types import Frame
+from ..adapters.plots import to_pandas_for_plots
+
+# Keep pandas import for adapter boundary (date checking)
+try:
+    import pandas as pd
+except ImportError:
+    pd = None
 
 # Optional import for interactive maps
 try:
@@ -47,14 +59,20 @@ class PoleHealthVisualizer:
 
     def create_health_overview_dashboard(
         self,
-        assessment_df: pd.DataFrame,
-        schedule_df: pd.DataFrame,
+        assessment_df: Frame,
+        schedule_df: Frame,
         output_dir: str = "Analysis",
     ) -> str:
         """Create comprehensive health overview dashboard."""
         import os
 
         os.makedirs(output_dir, exist_ok=True)
+
+        # Ensure we have DataFrames (not LazyFrames)
+        if isinstance(assessment_df, pl.LazyFrame):
+            assessment_df = assessment_df.collect()
+        if isinstance(schedule_df, pl.LazyFrame):
+            schedule_df = schedule_df.collect()
 
         # Create figure with subplots
         fig = plt.figure(figsize=(20, 16))
@@ -125,16 +143,20 @@ class PoleHealthVisualizer:
 
         return dashboard_file
 
-    def _plot_health_distribution(self, df: pd.DataFrame, ax):
+    def _plot_health_distribution(self, df: Frame, ax):
         """Plot health score distribution histogram."""
         if "overall_health_score" in df.columns:
-            scores = df["overall_health_score"].dropna()
+            # Use Polars to filter and get values
+            scores_series = df.filter(pl.col("overall_health_score").is_not_null())["overall_health_score"]
+            scores = scores_series.to_numpy()
+            mean_score = scores_series.mean()
+            
             ax.hist(scores, bins=20, alpha=0.7, color="skyblue", edgecolor="black")
             ax.axvline(
-                scores.mean(),
+                mean_score,
                 color="red",
                 linestyle="--",
-                label=f"Mean: {scores.mean():.1f}",
+                label=f"Mean: {mean_score:.1f}",
             )
             ax.set_xlabel("Health Score")
             ax.set_ylabel("Number of Poles")
@@ -150,14 +172,21 @@ class PoleHealthVisualizer:
                 transform=ax.transAxes,
             )
 
-    def _plot_priority_breakdown(self, df: pd.DataFrame, ax):
+    def _plot_priority_breakdown(self, df: Frame, ax):
         """Plot maintenance priority breakdown."""
         if "maintenance_priority" in df.columns:
-            priority_counts = df["maintenance_priority"].value_counts()
-            colors = [self.colors.get(p, "gray") for p in priority_counts.index]
+            # Use Polars group_by for counts
+            priority_counts_df = df.group_by("maintenance_priority").agg(pl.count().alias("count"))
+            priority_counts_dict = {row["maintenance_priority"]: row["count"] 
+                                   for row in priority_counts_df.iter_rows(named=True)}
+            
+            labels = list(priority_counts_dict.keys())
+            values = list(priority_counts_dict.values())
+            colors = [self.colors.get(p, "gray") for p in labels]
+            
             ax.pie(
-                priority_counts.values,
-                labels=priority_counts.index,
+                values,
+                labels=labels,
                 autopct="%1.1f%%",
                 colors=colors,
                 startangle=90,
@@ -173,7 +202,7 @@ class PoleHealthVisualizer:
                 transform=ax.transAxes,
             )
 
-    def _plot_risk_heatmap(self, df: pd.DataFrame, ax):
+    def _plot_risk_heatmap(self, df: Frame, ax):
         """Plot risk factors heatmap."""
         risk_columns = [
             "moisture_risk",
@@ -184,35 +213,47 @@ class PoleHealthVisualizer:
         available_risks = [col for col in risk_columns if col in df.columns]
 
         if available_risks:
-            risk_data = df[available_risks].fillna(0)
-            # Calculate correlation matrix
-            corr_matrix = risk_data.corr()
+            # Use Polars to calculate correlation matrix
+            risk_data = df.select(available_risks).fill_null(0)
+            
+            # Calculate correlation using Polars
+            corr_data = []
+            for col1 in available_risks:
+                row = []
+                for col2 in available_risks:
+                    corr = risk_data.select([
+                        pl.corr(col1, col2).alias("corr")
+                    ])["corr"][0]
+                    row.append(corr if corr is not None else 0.0)
+                corr_data.append(row)
+            
+            corr_matrix = np.array(corr_data)
 
             im = ax.imshow(corr_matrix, cmap="RdYlBu_r", aspect="auto", vmin=-1, vmax=1)
-            ax.set_xticks(range(len(corr_matrix.columns)))
-            ax.set_yticks(range(len(corr_matrix.columns)))
+            ax.set_xticks(range(len(available_risks)))
+            ax.set_yticks(range(len(available_risks)))
             ax.set_xticklabels(
                 [
                     col.replace("_risk", "").replace("_", " ").title()
-                    for col in corr_matrix.columns
+                    for col in available_risks
                 ],
                 rotation=45,
             )
             ax.set_yticklabels(
                 [
                     col.replace("_risk", "").replace("_", " ").title()
-                    for col in corr_matrix.columns
+                    for col in available_risks
                 ]
             )
             ax.set_title("Risk Factor\nCorrelations")
 
             # Add correlation values
-            for i in range(len(corr_matrix)):
-                for j in range(len(corr_matrix.columns)):
+            for i in range(len(available_risks)):
+                for j in range(len(available_risks)):
                     ax.text(
                         j,
                         i,
-                        f"{corr_matrix.iloc[i, j]:.2f}",
+                        f"{corr_matrix[i, j]:.2f}",
                         ha="center",
                         va="center",
                         color="white",
@@ -228,39 +269,48 @@ class PoleHealthVisualizer:
                 transform=ax.transAxes,
             )
 
-    def _plot_age_health_scatter(self, df: pd.DataFrame, ax):
+    def _plot_age_health_scatter(self, df: Frame, ax):
         """Plot age vs health score scatter plot."""
         if "age_years" in df.columns and "overall_health_score" in df.columns:
-            # Color by priority
-            if "maintenance_priority" in df.columns:
-                priority_colors = df["maintenance_priority"].map(self.colors)
-                scatter = ax.scatter(
-                    df["age_years"],
-                    df["overall_health_score"],
-                    c=priority_colors,
-                    alpha=0.7,
-                    s=60,
-                )
-            else:
-                ax.scatter(
-                    df["age_years"],
-                    df["overall_health_score"],
-                    alpha=0.7,
-                    s=60,
-                    color="blue",
-                )
+            # Filter valid data using Polars
+            valid_data = df.filter(
+                pl.col("age_years").is_not_null() & 
+                pl.col("overall_health_score").is_not_null()
+            )
+            
+            if valid_data.height > 0:
+                age_vals = valid_data["age_years"].to_numpy()
+                health_vals = valid_data["overall_health_score"].to_numpy()
+                
+                # Color by priority if available
+                if "maintenance_priority" in valid_data.columns:
+                    priority_vals = valid_data["maintenance_priority"].to_list()
+                    priority_colors = [self.colors.get(p, "gray") for p in priority_vals]
+                    scatter = ax.scatter(
+                        age_vals,
+                        health_vals,
+                        c=priority_colors,
+                        alpha=0.7,
+                        s=60,
+                    )
+                else:
+                    ax.scatter(
+                        age_vals,
+                        health_vals,
+                        alpha=0.7,
+                        s=60,
+                        color="blue",
+                    )
 
-            ax.set_xlabel("Pole Age (years)")
-            ax.set_ylabel("Health Score")
-            ax.set_title("Age vs Health Score")
+                ax.set_xlabel("Pole Age (years)")
+                ax.set_ylabel("Health Score")
+                ax.set_title("Age vs Health Score")
 
-            # Add trend line
-            if len(df.dropna(subset=["age_years", "overall_health_score"])) > 1:
-                z = np.polyfit(
-                    df["age_years"].dropna(), df["overall_health_score"].dropna(), 1
-                )
-                p = np.poly1d(z)
-                ax.plot(df["age_years"], p(df["age_years"]), "r--", alpha=0.8)
+                # Add trend line
+                if valid_data.height > 1:
+                    z = np.polyfit(age_vals, health_vals, 1)
+                    p = np.poly1d(z)
+                    ax.plot(age_vals, p(age_vals), "r--", alpha=0.8)
         else:
             ax.text(
                 0.5,
@@ -271,19 +321,23 @@ class PoleHealthVisualizer:
                 transform=ax.transAxes,
             )
 
-    def _plot_pole_type_analysis(self, df: pd.DataFrame, ax):
+    def _plot_pole_type_analysis(self, df: Frame, ax):
         """Plot pole type health analysis."""
         if "pole_type" in df.columns and "overall_health_score" in df.columns:
-            pole_health = (
-                df.groupby("pole_type")["overall_health_score"]
-                .agg(["mean", "std"])
-                .reset_index()
-            )
+            # Use Polars group_by for aggregation
+            pole_health = df.group_by("pole_type").agg([
+                pl.col("overall_health_score").mean().alias("mean"),
+                pl.col("overall_health_score").std().alias("std")
+            ]).sort("pole_type")
+            
+            pole_types = pole_health["pole_type"].to_list()
+            means = pole_health["mean"].to_numpy()
+            stds = pole_health["std"].to_numpy()
 
             bars = ax.bar(
-                pole_health["pole_type"],
-                pole_health["mean"],
-                yerr=pole_health["std"],
+                pole_types,
+                means,
+                yerr=stds,
                 capsize=5,
                 alpha=0.7,
             )
@@ -294,7 +348,7 @@ class PoleHealthVisualizer:
 
             # Color bars by health level
             for i, bar in enumerate(bars):
-                health = pole_health.iloc[i]["mean"]
+                health = means[i]
                 if health < 30:
                     bar.set_color(self.colors["critical"])
                 elif health < 50:
@@ -313,14 +367,18 @@ class PoleHealthVisualizer:
                 transform=ax.transAxes,
             )
 
-    def _plot_cost_analysis(self, df: pd.DataFrame, ax):
+    def _plot_cost_analysis(self, df: Frame, ax):
         """Plot maintenance cost analysis."""
         if "estimated_cost" in df.columns and "maintenance_priority" in df.columns:
-            cost_by_priority = df.groupby("maintenance_priority")[
-                "estimated_cost"
-            ].sum()
+            # Use Polars group_by for aggregation
+            cost_by_priority = df.group_by("maintenance_priority").agg(
+                pl.col("estimated_cost").sum().alias("total_cost")
+            ).sort("maintenance_priority")
+            
+            priorities = cost_by_priority["maintenance_priority"].to_list()
+            costs = cost_by_priority["total_cost"].to_numpy()
 
-            bars = ax.bar(cost_by_priority.index, cost_by_priority.values)
+            bars = ax.bar(priorities, costs)
             ax.set_xlabel("Priority Level")
             ax.set_ylabel("Total Estimated Cost ($)")
             ax.set_title("Cost by Priority")
@@ -328,7 +386,7 @@ class PoleHealthVisualizer:
 
             # Color bars by priority
             for i, bar in enumerate(bars):
-                priority = cost_by_priority.index[i]
+                priority = priorities[i]
                 bar.set_color(self.colors.get(priority, "gray"))
         else:
             ax.text(
@@ -340,16 +398,20 @@ class PoleHealthVisualizer:
                 transform=ax.transAxes,
             )
 
-    def _plot_risk_distribution(self, df: pd.DataFrame, ax):
+    def _plot_risk_distribution(self, df: Frame, ax):
         """Plot composite risk score distribution."""
         if "composite_risk" in df.columns:
-            risk_scores = df["composite_risk"].dropna()
+            # Use Polars to filter and get values
+            risk_scores_series = df.filter(pl.col("composite_risk").is_not_null())["composite_risk"]
+            risk_scores = risk_scores_series.to_numpy()
+            mean_risk = risk_scores_series.mean()
+            
             ax.hist(risk_scores, bins=15, alpha=0.7, color="orange", edgecolor="black")
             ax.axvline(
-                risk_scores.mean(),
+                mean_risk,
                 color="red",
                 linestyle="--",
-                label=f"Mean: {risk_scores.mean():.3f}",
+                label=f"Mean: {mean_risk:.3f}",
             )
             ax.set_xlabel("Composite Risk Score")
             ax.set_ylabel("Number of Poles")
@@ -365,18 +427,18 @@ class PoleHealthVisualizer:
                 transform=ax.transAxes,
             )
 
-    def _plot_maintenance_timeline(self, df: pd.DataFrame, ax):
+    def _plot_maintenance_timeline(self, df: Frame, ax):
         """Plot maintenance timeline."""
         if "days_until_action" in df.columns and "maintenance_priority" in df.columns:
             priority_order = ["critical", "high", "medium", "low"]
             timeline_data = []
 
             for priority in priority_order:
-                if priority in df["maintenance_priority"].values:
-                    days = df[df["maintenance_priority"] == priority][
-                        "days_until_action"
-                    ]
-                    timeline_data.append(days.tolist())
+                # Use Polars filter
+                priority_data = df.filter(pl.col("maintenance_priority") == priority)
+                if priority_data.height > 0:
+                    days = priority_data["days_until_action"].to_list()
+                    timeline_data.append(days)
                 else:
                     timeline_data.append([])
 
@@ -401,7 +463,7 @@ class PoleHealthVisualizer:
                 transform=ax.transAxes,
             )
 
-    def _plot_health_vs_risks(self, df: pd.DataFrame, ax):
+    def _plot_health_vs_risks(self, df: Frame, ax):
         """Plot health score vs individual risk factors."""
         risk_columns = [
             "moisture_risk",
@@ -413,16 +475,23 @@ class PoleHealthVisualizer:
 
         if available_risks and "overall_health_score" in df.columns:
             for i, risk_col in enumerate(available_risks):
-                risk_data = df[risk_col].dropna()
-                health_data = df.loc[risk_data.index, "overall_health_score"]
-
-                ax.scatter(
-                    risk_data,
-                    health_data,
-                    alpha=0.6,
-                    label=risk_col.replace("_risk", "").replace("_", " ").title(),
-                    s=40,
+                # Use Polars to filter valid data
+                valid_data = df.filter(
+                    pl.col(risk_col).is_not_null() & 
+                    pl.col("overall_health_score").is_not_null()
                 )
+                
+                if valid_data.height > 0:
+                    risk_vals = valid_data[risk_col].to_numpy()
+                    health_vals = valid_data["overall_health_score"].to_numpy()
+
+                    ax.scatter(
+                        risk_vals,
+                        health_vals,
+                        alpha=0.6,
+                        label=risk_col.replace("_risk", "").replace("_", " ").title(),
+                        s=40,
+                    )
 
             ax.set_xlabel("Risk Score (0-1)")
             ax.set_ylabel("Health Score (0-100)")
@@ -439,22 +508,29 @@ class PoleHealthVisualizer:
                 transform=ax.transAxes,
             )
 
-    def _plot_geographic_scatter(self, df: pd.DataFrame, ax):
+    def _plot_geographic_scatter(self, df: Frame, ax):
         """Plot geographic distribution of poles."""
         if "latitude" in df.columns and "longitude" in df.columns:
             # Color by health score
             if "overall_health_score" in df.columns:
+                # Extract values for plotting
+                lon_vals = df["longitude"].to_numpy()
+                lat_vals = df["latitude"].to_numpy()
+                health_vals = df["overall_health_score"].to_numpy()
+                
                 scatter = ax.scatter(
-                    df["longitude"],
-                    df["latitude"],
-                    c=df["overall_health_score"],
+                    lon_vals,
+                    lat_vals,
+                    c=health_vals,
                     cmap="RdYlGn",
                     alpha=0.7,
                     s=60,
                 )
                 plt.colorbar(scatter, ax=ax, label="Health Score")
             else:
-                ax.scatter(df["longitude"], df["latitude"], alpha=0.7, s=60)
+                lon_vals = df["longitude"].to_numpy()
+                lat_vals = df["latitude"].to_numpy()
+                ax.scatter(lon_vals, lat_vals, alpha=0.7, s=60)
 
             ax.set_xlabel("Longitude")
             ax.set_ylabel("Latitude")
@@ -471,7 +547,7 @@ class PoleHealthVisualizer:
             )
 
     def create_interactive_map(
-        self, assessment_df: pd.DataFrame, output_dir: str = "Analysis"
+        self, assessment_df: Frame, output_dir: str = "Analysis"
     ) -> Optional[str]:
         """Create interactive map of pole locations with health indicators."""
         if not FOLIUM_AVAILABLE:
@@ -485,6 +561,10 @@ class PoleHealthVisualizer:
 
         os.makedirs(output_dir, exist_ok=True)
 
+        # Ensure we have a DataFrame
+        if isinstance(assessment_df, pl.LazyFrame):
+            assessment_df = assessment_df.collect()
+        
         if (
             "latitude" not in assessment_df.columns
             or "longitude" not in assessment_df.columns
@@ -492,15 +572,15 @@ class PoleHealthVisualizer:
             logger.debug("Geographic coordinates not available for mapping")
             return None
 
-        # Calculate map center
+        # Calculate map center using Polars
         center_lat = assessment_df["latitude"].mean()
         center_lon = assessment_df["longitude"].mean()
 
         # Create base map
         m = folium.Map(location=[center_lat, center_lon], zoom_start=10)
 
-        # Add markers for each pole
-        for idx, row in assessment_df.iterrows():
+        # Add markers for each pole using Polars iter_rows
+        for row in assessment_df.iter_rows(named=True):
             # Determine marker color based on priority
             priority = row.get("maintenance_priority", "unknown")
             color = {
@@ -554,27 +634,35 @@ class PoleHealthVisualizer:
         return map_file
 
     def create_trend_analysis(
-        self, soil_history: pd.DataFrame, output_dir: str = "Analysis"
+        self, soil_history: Frame, output_dir: str = "Analysis"
     ) -> str:
         """Create soil condition trend analysis over time."""
         import os
 
         os.makedirs(output_dir, exist_ok=True)
 
+        # Ensure we have a DataFrame
+        if isinstance(soil_history, pl.LazyFrame):
+            soil_history = soil_history.collect()
+        
         if "sample_date" not in soil_history.columns:
             logger.debug("Date information not available for trend analysis")
             return None
 
-        # Convert date column
-        soil_history["sample_date"] = pd.to_datetime(soil_history["sample_date"])
+        # Convert to pandas at matplotlib boundary (adapter)
+        soil_history_pd = to_pandas_for_plots(soil_history)
+        
+        # Ensure date is datetime
+        if not pd.api.types.is_datetime64_any_dtype(soil_history_pd["sample_date"]):
+            soil_history_pd["sample_date"] = pd.to_datetime(soil_history_pd["sample_date"])
 
         fig, axes = plt.subplots(2, 2, figsize=(16, 12))
         fig.suptitle("Soil Condition Trends Over Time", fontsize=16, fontweight="bold")
 
         # Plot moisture content trends
-        if "moisture_content" in soil_history.columns:
-            for pole_id in soil_history["pole_id"].unique():
-                pole_data = soil_history[soil_history["pole_id"] == pole_id]
+        if "moisture_content" in soil_history_pd.columns:
+            for pole_id in soil_history_pd["pole_id"].unique():
+                pole_data = soil_history_pd[soil_history_pd["pole_id"] == pole_id]
                 axes[0, 0].plot(
                     pole_data["sample_date"],
                     pole_data["moisture_content"],
@@ -588,9 +676,9 @@ class PoleHealthVisualizer:
             axes[0, 0].grid(True, alpha=0.3)
 
         # Plot pH trends
-        if "ph" in soil_history.columns:
-            for pole_id in soil_history["pole_id"].unique():
-                pole_data = soil_history[soil_history["pole_id"] == pole_id]
+        if "ph" in soil_history_pd.columns:
+            for pole_id in soil_history_pd["pole_id"].unique():
+                pole_data = soil_history_pd[soil_history_pd["pole_id"] == pole_id]
                 if not pole_data["ph"].isna().all():
                     axes[0, 1].plot(
                         pole_data["sample_date"],
@@ -605,9 +693,9 @@ class PoleHealthVisualizer:
             axes[0, 1].grid(True, alpha=0.3)
 
         # Plot electrical conductivity trends
-        if "electrical_conductivity" in soil_history.columns:
-            for pole_id in soil_history["pole_id"].unique():
-                pole_data = soil_history[soil_history["pole_id"] == pole_id]
+        if "electrical_conductivity" in soil_history_pd.columns:
+            for pole_id in soil_history_pd["pole_id"].unique():
+                pole_data = soil_history_pd[soil_history_pd["pole_id"] == pole_id]
                 if not pole_data["electrical_conductivity"].isna().all():
                     axes[1, 0].plot(
                         pole_data["sample_date"],
@@ -622,9 +710,9 @@ class PoleHealthVisualizer:
             axes[1, 0].grid(True, alpha=0.3)
 
         # Plot bearing capacity trends
-        if "bearing_capacity" in soil_history.columns:
-            for pole_id in soil_history["pole_id"].unique():
-                pole_data = soil_history[soil_history["pole_id"] == pole_id]
+        if "bearing_capacity" in soil_history_pd.columns:
+            for pole_id in soil_history_pd["pole_id"].unique():
+                pole_data = soil_history_pd[soil_history_pd["pole_id"] == pole_id]
                 if not pole_data["bearing_capacity"].isna().all():
                     axes[1, 1].plot(
                         pole_data["sample_date"],
@@ -649,9 +737,9 @@ class PoleHealthVisualizer:
 
     def generate_visual_report(
         self,
-        assessment_df: pd.DataFrame,
-        schedule_df: pd.DataFrame,
-        soil_history: Optional[pd.DataFrame] = None,
+        assessment_df: Frame,
+        schedule_df: Frame,
+        soil_history: Optional[Frame] = None,
         output_dir: str = "Analysis",
     ) -> Dict[str, str]:
         """Generate complete visual assessment report."""

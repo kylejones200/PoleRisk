@@ -3,8 +3,9 @@
 import tempfile
 import pytest
 import numpy as np
-import pandas as pd
+import polars as pl
 from pathlib import Path
+from datetime import datetime, timedelta
 
 
 @pytest.fixture
@@ -18,18 +19,21 @@ def temp_dir():
 @pytest.fixture
 def sample_insitu_data():
     """Create sample in-situ soil moisture data for testing."""
-    dates = pd.date_range("2020-01-01", "2020-01-31", freq="D")
     np.random.seed(42)  # For reproducible tests
-
-    data = pd.DataFrame(
+    
+    # Create date range
+    start_date = datetime(2020, 1, 1)
+    dates = [start_date + timedelta(days=i) for i in range(31)]
+    
+    data = pl.DataFrame(
         {
             "datetime": dates,
-            "soil_moisture": np.random.uniform(0.1, 0.4, len(dates)),
-            "temperature": np.random.uniform(15, 25, len(dates)),
-            "humidity": np.random.uniform(40, 80, len(dates)),
-            "site_id": "US-Ne2",
-            "lat": 41.1649,
-            "lon": -96.4766,
+            "soil_moisture": np.random.uniform(0.1, 0.4, 31),
+            "temperature": np.random.uniform(15, 25, 31),
+            "humidity": np.random.uniform(40, 80, 31),
+            "site_id": ["US-Ne2"] * 31,
+            "lat": [41.1649] * 31,
+            "lon": [-96.4766] * 31,
         }
     )
 
@@ -39,33 +43,42 @@ def sample_insitu_data():
 @pytest.fixture
 def sample_satellite_data():
     """Create sample satellite soil moisture data for testing."""
-    dates = pd.date_range("2020-01-01", "2020-01-31", freq="D")
     np.random.seed(43)  # Different seed for satellite data
+    
+    # Create date range
+    start_date = datetime(2020, 1, 1)
+    dates = [start_date + timedelta(days=i) for i in range(31)]
 
     # Create satellite data with some correlation to in-situ but with bias
-    satellite_values = np.random.uniform(0.05, 0.35, len(dates))
+    satellite_values = np.random.uniform(0.05, 0.35, 31)
 
-    return pd.Series(satellite_values, index=dates)
+    return pl.DataFrame({
+        "date": dates,
+        "soil_moisture": satellite_values
+    })
 
 
 @pytest.fixture
 def sample_matched_data():
     """Create sample matched in-situ and satellite data for testing."""
-    dates = pd.date_range("2020-01-01", "2020-01-31", freq="D")
     np.random.seed(42)
+    
+    # Create date range
+    start_date = datetime(2020, 1, 1)
+    dates = [start_date + timedelta(days=i) for i in range(31)]
 
     # Create correlated data
-    base_values = np.random.uniform(0.1, 0.4, len(dates))
-    noise = np.random.normal(0, 0.02, len(dates))
+    base_values = np.random.uniform(0.1, 0.4, 31)
+    noise = np.random.normal(0, 0.02, 31)
 
-    data = pd.DataFrame(
+    data = pl.DataFrame(
         {
+            "date": dates,
             "in_situ": base_values,
             "satellite": base_values + noise + 0.01,  # Small bias
-            "lat": 41.1649,
-            "lon": -96.4766,
-        },
-        index=dates,
+            "lat": [41.1649] * 31,
+            "lon": [-96.4766] * 31,
+        }
     )
 
     return data
@@ -107,11 +120,15 @@ def sample_netcdf_data():
     # Add some missing data
     soil_moisture[soil_moisture < 0.1] = np.nan
 
+    # Create date range
+    start_date = datetime(2020, 1, 1)
+    dates = [start_date + timedelta(days=i) for i in range(31)]
+
     data = {
         "soil_moisture": soil_moisture,
         "latitude": lat_grid,
         "longitude": lon_grid,
-        "time": pd.date_range("2020-01-01", "2020-01-31", freq="D"),
+        "time": dates,
     }
 
     return data
@@ -125,7 +142,7 @@ def sample_files(temp_dir, sample_insitu_data):
 
     # Create in-situ data file
     insitu_file = data_dir / "insitu_data.csv"
-    sample_insitu_data.to_csv(insitu_file, index=False)
+    sample_insitu_data.write_csv(insitu_file)
 
     # Create satellite data file (mock)
     satellite_file = data_dir / "satellite_data.nc"
@@ -141,7 +158,8 @@ def sample_files(temp_dir, sample_insitu_data):
 @pytest.fixture
 def quality_control_data():
     """Create data with quality control issues for testing."""
-    dates = pd.date_range("2020-01-01", "2020-01-20", freq="D")
+    start_date = datetime(2020, 1, 1)
+    dates = [start_date + timedelta(days=i) for i in range(20)]
 
     # Create data with various quality issues
     soil_moisture_values = [
@@ -153,8 +171,8 @@ def quality_control_data():
         -0.1,
         1.5,
         2.0,  # Out of range values
-        np.nan,
-        np.nan,  # Missing values
+        None,
+        None,  # Missing values
         0.15,
         0.25,
         0.35,  # Normal values
@@ -167,12 +185,12 @@ def quality_control_data():
         0.6,  # Normal values
     ]
 
-    data = pd.DataFrame(
+    data = pl.DataFrame(
         {
             "datetime": dates,
             "soil_moisture": soil_moisture_values,
             "temperature": np.random.uniform(15, 25, len(dates)),
-            "site_id": "TEST",
+            "site_id": ["TEST"] * len(dates),
         }
     )
 
@@ -182,25 +200,25 @@ def quality_control_data():
 @pytest.fixture
 def seasonal_data():
     """Create data with seasonal patterns for testing."""
-    dates = pd.date_range("2020-01-01", "2020-12-31", freq="D")
+    start_date = datetime(2020, 1, 1)
+    dates = [start_date + timedelta(days=i) for i in range(366)]  # 2020 is a leap year
 
     # Create seasonal pattern
-    day_of_year = dates.dayofyear
+    day_of_year = np.array([(d - start_date).days + 1 for d in dates])
     seasonal_pattern = 0.3 + 0.1 * np.sin(2 * np.pi * day_of_year / 365.25)
 
     # Add noise
     np.random.seed(45)
     noise = np.random.normal(0, 0.02, len(dates))
 
-    data = pd.DataFrame(
+    data = pl.DataFrame(
         {
             "date": dates,
             "soil_moisture": seasonal_pattern + noise,
-            "month": dates.month,
-            "season": dates.quarter,
+            "month": [d.month for d in dates],
+            "season": [(d.month - 1) // 3 + 1 for d in dates],  # Quarter
         }
     )
-    data.set_index("date", inplace=True)
 
     return data
 
@@ -209,16 +227,23 @@ def seasonal_data():
 def performance_data():
     """Create large dataset for performance testing."""
     # Create 5 years of hourly data
-    dates = pd.date_range("2018-01-01", "2022-12-31", freq="H")
+    start_date = datetime(2018, 1, 1)
+    end_date = datetime(2022, 12, 31, 23, 0, 0)
+    current = start_date
+    dates = []
+    while current <= end_date:
+        dates.append(current)
+        current += timedelta(hours=1)
+    
     np.random.seed(46)
 
     # This creates a large dataset (~44,000 records)
-    data = pd.DataFrame(
+    data = pl.DataFrame(
         {
             "datetime": dates,
             "soil_moisture": np.random.uniform(0.1, 0.4, len(dates)),
             "temperature": np.random.uniform(-10, 35, len(dates)),
-            "site_id": "PERF_TEST",
+            "site_id": ["PERF_TEST"] * len(dates),
         }
     )
 

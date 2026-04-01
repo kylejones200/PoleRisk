@@ -1,10 +1,19 @@
 """
 Machine Learning models for utility pole health assessment and failure prediction.
+
+Now uses Polars for all DataFrame operations. Conversions to NumPy happen
+at the boundary for scikit-learn models using adapters.
 """
 
 import numpy as np
-import pandas as pd
+import polars as pl
 from typing import Dict, List, Optional, Tuple, Union
+
+# Keep pandas import for backward compatibility (fallback)
+try:
+    import pandas as pd
+except ImportError:
+    pd = None
 from sklearn.ensemble import (
     RandomForestRegressor,
     IsolationForest,
@@ -25,6 +34,9 @@ import joblib
 import logging
 from pathlib import Path
 import warnings
+
+from .._types import Frame
+from ..adapters.sklearn import to_numpy_for_sklearn
 
 warnings.filterwarnings("ignore")
 
@@ -123,46 +135,65 @@ class PoleFailurePredictionModel:
 
         return model
 
-    def prepare_features(self, df: pd.DataFrame) -> pd.DataFrame:
+    def prepare_features(self, df: Frame) -> Frame:
         """
         Prepare features for training/prediction from pole health data.
 
         Args:
-            df: DataFrame with pole health assessment data
+            df: Polars DataFrame with pole health assessment data
 
         Returns:
-            DataFrame with engineered features
+            Polars DataFrame with engineered features
         """
-        features = df.copy()
+        if isinstance(df, pl.LazyFrame):
+            features = df.collect()
+        else:
+            features = df.clone()
+        
+        exprs = []
 
-        # Pole characteristics
+        # Pole characteristics - one-hot encode using Polars
         if "pole_type" in features.columns:
-            # One-hot encode pole type
-            pole_type_dummies = pd.get_dummies(
-                features["pole_type"], prefix="pole_type"
-            )
-            features = pd.concat([features, pole_type_dummies], axis=1)
+            # Get unique pole types
+            pole_types = features["pole_type"].unique().to_list()
+            for pt in pole_types:
+                exprs.append(
+                    (pl.col("pole_type") == pt).cast(pl.Int64)
+                    .alias(f"pole_type_{pt}")
+                )
 
-        # Age-related features
+        # Age-related features using Polars cut/binning
         if "age_years" in features.columns:
-            features["age_category"] = pd.cut(
-                features["age_years"],
-                bins=[0, 10, 20, 30, 50, 100],
-                labels=["new", "young", "mature", "old", "ancient"],
+            exprs.append(
+                pl.when(pl.col("age_years") <= 10).then(pl.lit("new"))
+                .when(pl.col("age_years") <= 20).then(pl.lit("young"))
+                .when(pl.col("age_years") <= 30).then(pl.lit("mature"))
+                .when(pl.col("age_years") <= 50).then(pl.lit("old"))
+                .otherwise(pl.lit("ancient"))
+                .alias("age_category")
             )
-            age_dummies = pd.get_dummies(features["age_category"], prefix="age")
-            features = pd.concat([features, age_dummies], axis=1)
+            
+            # One-hot encode age categories
+            age_cats = ["new", "young", "mature", "old", "ancient"]
+            for cat in age_cats:
+                exprs.append(
+                    (pl.col("age_category") == cat).cast(pl.Int64)
+                    .alias(f"age_{cat}")
+                )
 
         # Health score features
         if "overall_health_score" in features.columns:
-            features["health_critical"] = (
-                features["overall_health_score"] < 30
-            ).astype(int)
-            features["health_poor"] = (features["overall_health_score"] < 50).astype(
-                int
+            exprs.append(
+                (pl.col("overall_health_score") < 30).cast(pl.Int64)
+                .alias("health_critical")
             )
-            features["health_fair"] = (features["overall_health_score"] < 70).astype(
-                int
+            exprs.append(
+                (pl.col("overall_health_score") < 50).cast(pl.Int64)
+                .alias("health_poor")
+            )
+            exprs.append(
+                (pl.col("overall_health_score") < 70).cast(pl.Int64)
+                .alias("health_fair")
             )
 
         # Risk factor combinations
@@ -175,100 +206,132 @@ class PoleFailurePredictionModel:
         available_risk_cols = [col for col in risk_columns if col in features.columns]
 
         if available_risk_cols:
-            features["total_risk_score"] = features[available_risk_cols].sum(axis=1)
-            features["max_risk_factor"] = features[available_risk_cols].max(axis=1)
-            features["risk_factor_count"] = (features[available_risk_cols] > 0.5).sum(
-                axis=1
+            exprs.append(
+                pl.sum([pl.col(col) for col in available_risk_cols])
+                .alias("total_risk_score")
+            )
+            exprs.append(
+                pl.max_horizontal([pl.col(col) for col in available_risk_cols])
+                .alias("max_risk_factor")
+            )
+            exprs.append(
+                pl.sum([(pl.col(col) > 0.5).cast(pl.Int64) for col in available_risk_cols])
+                .alias("risk_factor_count")
             )
 
-        # Environmental factors
+        # Environmental factors - one-hot encode voltage class
         if "voltage_class" in features.columns:
-            voltage_dummies = pd.get_dummies(
-                features["voltage_class"], prefix="voltage"
-            )
-            features = pd.concat([features, voltage_dummies], axis=1)
+            voltage_classes = features["voltage_class"].unique().to_list()
+            for vc in voltage_classes:
+                exprs.append(
+                    (pl.col("voltage_class") == vc).cast(pl.Int64)
+                    .alias(f"voltage_{vc}")
+                )
 
-        # Maintenance history indicators
+        # Maintenance history indicators - one-hot encode priority
         if "maintenance_priority" in features.columns:
-            priority_dummies = pd.get_dummies(
-                features["maintenance_priority"], prefix="priority"
-            )
-            features = pd.concat([features, priority_dummies], axis=1)
+            priorities = features["maintenance_priority"].unique().to_list()
+            for pri in priorities:
+                exprs.append(
+                    (pl.col("maintenance_priority") == pri).cast(pl.Int64)
+                    .alias(f"priority_{pri}")
+                )
 
         # Interaction features
         if (
             "age_years" in features.columns
             and "overall_health_score" in features.columns
         ):
-            features["age_health_interaction"] = features["age_years"] * (
-                100 - features["overall_health_score"]
+            exprs.append(
+                (pl.col("age_years") * (100 - pl.col("overall_health_score")))
+                .alias("age_health_interaction")
             )
+
+        if exprs:
+            features = features.with_columns(exprs)
 
         return features
 
     def create_failure_labels(
-        self, df: pd.DataFrame, failure_threshold: float = 30
-    ) -> pd.Series:
+        self, df: Frame, failure_threshold: float = 30
+    ) -> pl.Series:
         """
         Create binary failure labels based on health scores and risk factors.
 
         Args:
-            df: DataFrame with pole health data
+            df: Polars DataFrame with pole health data
             failure_threshold: Health score threshold below which pole is considered at risk
 
         Returns:
-            Binary labels (1 = high failure risk, 0 = low failure risk)
+            Polars Series with binary labels (1 = high failure risk, 0 = low failure risk)
         """
-        # Multiple criteria for failure risk
-        failure_conditions = []
-
+        if isinstance(df, pl.LazyFrame):
+            df = df.collect()
+        
+        # Build failure condition using Polars expressions
+        conditions = []
+        
         if "overall_health_score" in df.columns:
-            failure_conditions.append(df["overall_health_score"] < failure_threshold)
+            conditions.append(pl.col("overall_health_score") < failure_threshold)
 
         if "requires_immediate_attention" in df.columns:
-            failure_conditions.append(df["requires_immediate_attention"])
+            conditions.append(pl.col("requires_immediate_attention"))
 
         if "maintenance_priority" in df.columns:
-            failure_conditions.append(
-                df["maintenance_priority"].isin(["critical", "high"])
+            conditions.append(
+                pl.col("maintenance_priority").is_in(["critical", "high"])
             )
 
         # Combine conditions with OR logic
-        if failure_conditions:
-            failure_labels = pd.Series(False, index=df.index)
-            for condition in failure_conditions:
-                failure_labels = failure_labels | condition
-            return failure_labels.astype(int)
+        if conditions:
+            failure_expr = conditions[0]
+            for condition in conditions[1:]:
+                failure_expr = failure_expr | condition
+            return df.with_columns(
+                failure_expr.cast(pl.Int64).alias("failure_label")
+            )["failure_label"]
         else:
             # Default: use health score threshold
-            return (df.get("overall_health_score", 100) < failure_threshold).astype(int)
+            if "overall_health_score" in df.columns:
+                return df.with_columns(
+                    (pl.col("overall_health_score") < failure_threshold)
+                    .cast(pl.Int64).alias("failure_label")
+                )["failure_label"]
+            else:
+                # No health score, return all zeros
+                return pl.Series("failure_label", [0] * df.height, dtype=pl.Int64)
 
     def fit(
         self,
-        X: Union[pd.DataFrame, np.ndarray],
-        y: Union[pd.Series, np.ndarray],
+        X: Union[Frame, np.ndarray],
+        y: Union[pl.Series, np.ndarray],
         validation_split: float = 0.2,
     ) -> Dict:
         """
         Train the failure prediction model.
 
         Args:
-            X: Features
-            y: Target labels (failure risk: 0/1)
+            X: Features (Polars DataFrame or NumPy array)
+            y: Target labels (Polars Series or NumPy array, failure risk: 0/1)
             validation_split: Fraction of data for validation
 
         Returns:
             Dictionary with training metrics
         """
-        if isinstance(X, pd.DataFrame):
+        # Convert Polars to NumPy at the boundary
+        if isinstance(X, (pl.DataFrame, pl.LazyFrame)):
+            if isinstance(X, pl.LazyFrame):
+                X = X.collect()
             # Select numeric columns only
-            numeric_columns = X.select_dtypes(include=[np.number]).columns
-            X = X[numeric_columns]
-            self.feature_names = list(X.columns)
-            X = X.values
+            numeric_cols = [
+                col for col in X.columns 
+                if X[col].dtype in [pl.Int64, pl.Float64]
+            ]
+            self.feature_names = numeric_cols
+            X = X.select(numeric_cols).to_numpy()
 
-        if isinstance(y, pd.Series):
-            y = y.values
+        if isinstance(y, pl.Series):
+            y = y.to_numpy().flatten()
 
         # Split data for validation
         X_train, X_val, y_train, y_val = train_test_split(
@@ -344,13 +407,13 @@ class PoleFailurePredictionModel:
         return metrics
 
     def predict_failure_probability(
-        self, X: Union[pd.DataFrame, np.ndarray]
+        self, X: Union[Frame, np.ndarray]
     ) -> np.ndarray:
         """
         Predict failure probability for poles.
 
         Args:
-            X: Features
+            X: Features (Polars DataFrame or NumPy array)
 
         Returns:
             Failure probabilities (0-1)
@@ -358,7 +421,10 @@ class PoleFailurePredictionModel:
         if not self.is_fitted:
             raise ValueError("Model must be fitted before making predictions")
 
-        if isinstance(X, pd.DataFrame):
+        # Convert Polars to NumPy at the boundary
+        if isinstance(X, (pl.DataFrame, pl.LazyFrame)):
+            if isinstance(X, pl.LazyFrame):
+                X = X.collect()
             # Select same numeric columns used in training
             if self.feature_names:
                 available_features = [f for f in self.feature_names if f in X.columns]
@@ -367,10 +433,14 @@ class PoleFailurePredictionModel:
                     logger.warning(
                         f"Missing features in prediction data: {missing_features}"
                     )
-                X = X[available_features]
+                X = X.select(available_features).to_numpy()
             else:
-                X = X.select_dtypes(include=[np.number])
-            X = X.values
+                # Select numeric columns
+                numeric_cols = [
+                    col for col in X.columns 
+                    if X[col].dtype in [pl.Int64, pl.Float64]
+                ]
+                X = X.select(numeric_cols).to_numpy()
 
         X_scaled = self.scaler.transform(X)
 
@@ -434,14 +504,22 @@ class PoleHealthScorePredictor:
             raise ValueError(f"Unknown model type: {model_type}")
 
     def fit(
-        self, X: Union[pd.DataFrame, np.ndarray], y: Union[pd.Series, np.ndarray]
+        self, X: Union[Frame, np.ndarray], y: Union[pl.Series, np.ndarray]
     ) -> Dict:
         """Train the health score prediction model."""
-        if isinstance(X, pd.DataFrame):
-            numeric_columns = X.select_dtypes(include=[np.number]).columns
-            X = X[numeric_columns]
-            self.feature_names = list(X.columns)
-            X = X.values
+        # Convert Polars to NumPy at the boundary
+        if isinstance(X, (pl.DataFrame, pl.LazyFrame)):
+            if isinstance(X, pl.LazyFrame):
+                X = X.collect()
+            numeric_cols = [
+                col for col in X.columns 
+                if X[col].dtype in [pl.Int64, pl.Float64]
+            ]
+            self.feature_names = numeric_cols
+            X = X.select(numeric_cols).to_numpy()
+        
+        if isinstance(y, pl.Series):
+            y = y.to_numpy().flatten()
 
         X_train, X_val, y_train, y_val = train_test_split(
             X, y, test_size=0.2, random_state=42
@@ -463,12 +541,25 @@ class PoleHealthScorePredictor:
         self.is_fitted = True
         return metrics
 
-    def predict(self, X: Union[pd.DataFrame, np.ndarray]) -> np.ndarray:
+    def predict(self, X: Union[Frame, np.ndarray]) -> np.ndarray:
         """Predict health scores."""
         if not self.is_fitted:
             raise ValueError("Model must be fitted first")
 
-        if isinstance(X, pd.DataFrame):
+        # Convert Polars to NumPy at the boundary
+        if isinstance(X, (pl.DataFrame, pl.LazyFrame)):
+            if isinstance(X, pl.LazyFrame):
+                X = X.collect()
+            if self.feature_names:
+                available_features = [f for f in self.feature_names if f in X.columns]
+                X = X.select(available_features).to_numpy()
+            else:
+                numeric_cols = [
+                    col for col in X.columns 
+                    if X[col].dtype in [pl.Int64, pl.Float64]
+                ]
+                X = X.select(numeric_cols).to_numpy()
+        elif isinstance(X, pd.DataFrame):
             if self.feature_names:
                 available_features = [f for f in self.feature_names if f in X.columns]
                 X = X[available_features]
@@ -501,14 +592,23 @@ class AnomalyDetector:
         if method == "isolation_forest":
             self.model = IsolationForest(contamination=0.1, random_state=42)
 
-    def fit(self, X: Union[pd.DataFrame, np.ndarray]):
+    def fit(self, X: Union[Frame, np.ndarray]):
         """
         Fit the anomaly detector.
 
         Args:
-            X: Features for anomaly detection
+            X: Features for anomaly detection (Polars DataFrame or NumPy array)
         """
-        if isinstance(X, pd.DataFrame):
+        # Convert Polars to NumPy at the boundary
+        if isinstance(X, (pl.DataFrame, pl.LazyFrame)):
+            if isinstance(X, pl.LazyFrame):
+                X = X.collect()
+            numeric_cols = [
+                col for col in X.columns 
+                if X[col].dtype in [pl.Int64, pl.Float64]
+            ]
+            X = X.select(numeric_cols).to_numpy()
+        elif isinstance(X, pd.DataFrame):
             X = X.values
 
         X_scaled = self.scaler.fit_transform(X)
@@ -525,13 +625,13 @@ class AnomalyDetector:
         self.is_fitted = True
 
     def detect_anomalies(
-        self, X: Union[pd.DataFrame, np.ndarray]
+        self, X: Union[Frame, np.ndarray]
     ) -> Tuple[np.ndarray, np.ndarray]:
         """
         Detect anomalies in the data.
 
         Args:
-            X: Data to check for anomalies
+            X: Data to check for anomalies (Polars DataFrame or NumPy array)
 
         Returns:
             Tuple of (anomaly_labels, anomaly_scores)
@@ -539,7 +639,16 @@ class AnomalyDetector:
         if not self.is_fitted:
             raise ValueError("Detector must be fitted first")
 
-        if isinstance(X, pd.DataFrame):
+        # Convert Polars to NumPy at the boundary
+        if isinstance(X, (pl.DataFrame, pl.LazyFrame)):
+            if isinstance(X, pl.LazyFrame):
+                X = X.collect()
+            numeric_cols = [
+                col for col in X.columns 
+                if X[col].dtype in [pl.Int64, pl.Float64]
+            ]
+            X = X.select(numeric_cols).to_numpy()
+        elif isinstance(X, pd.DataFrame):
             X = X.values
 
         X_scaled = self.scaler.transform(X)
@@ -594,17 +703,20 @@ class TimeSeriesForecaster:
 
         return np.array(X), np.array(y)
 
-    def fit(self, time_series: Union[pd.Series, np.ndarray]) -> Dict:
+    def fit(self, time_series: Union[pl.Series, np.ndarray]) -> Dict:
         """
         Fit the forecasting model.
 
         Args:
-            time_series: Time series data
+            time_series: Time series data (Polars Series or NumPy array)
 
         Returns:
             Training metrics
         """
-        if isinstance(time_series, pd.Series):
+        # Convert Polars to NumPy at the boundary
+        if isinstance(time_series, pl.Series):
+            time_series = time_series.to_numpy()
+        elif isinstance(time_series, pd.Series):
             time_series = time_series.values
 
         # Scale the data
@@ -687,13 +799,13 @@ class TimeSeriesForecaster:
         return metrics
 
     def forecast(
-        self, time_series: Union[pd.Series, np.ndarray], steps: Optional[int] = None
+        self, time_series: Union[pl.Series, np.ndarray], steps: Optional[int] = None
     ) -> np.ndarray:
         """
         Generate forecasts.
 
         Args:
-            time_series: Historical time series data
+            time_series: Historical time series data (Polars Series or NumPy array)
             steps: Number of steps to forecast (default: forecast_horizon)
 
         Returns:
@@ -705,7 +817,10 @@ class TimeSeriesForecaster:
         if steps is None:
             steps = self.forecast_horizon
 
-        if isinstance(time_series, pd.Series):
+        # Convert Polars to NumPy at the boundary
+        if isinstance(time_series, pl.Series):
+            time_series = time_series.to_numpy()
+        elif isinstance(time_series, pd.Series):
             time_series = time_series.values
 
         scaled_data = self.scaler.transform(time_series.reshape(-1, 1)).flatten()

@@ -1,14 +1,18 @@
 """
 SMAP (Soil Moisture Active Passive) data processor.
+
+Now uses Polars for all DataFrame operations.
 """
 
 import numpy as np
-import pandas as pd
+import polars as pl
 import h5py
 from typing import Dict, List, Optional, Tuple, Union
 from pathlib import Path
 import logging
 from datetime import datetime, timedelta
+
+from .._types import Frame
 
 try:
     import netCDF4 as nc
@@ -252,7 +256,7 @@ class SMAPProcessor:
         target_lon: float,
         product_type: str = "SPL3SMP",
         quality_threshold: int = 2,
-    ) -> pd.DataFrame:
+    ) -> Frame:
         """
         Process multiple SMAP files to create time series.
 
@@ -264,7 +268,7 @@ class SMAPProcessor:
             quality_threshold: Maximum acceptable quality flag
 
         Returns:
-            DataFrame with time series data
+            Polars DataFrame with time series data
         """
         time_series_data = []
 
@@ -321,19 +325,24 @@ class SMAPProcessor:
 
         if not time_series_data:
             logger.warning("No valid SMAP data found")
-            return pd.DataFrame()
+            return pl.DataFrame()
 
-        # Create DataFrame
-        df = pd.DataFrame(time_series_data)
+        # Create Polars DataFrame
+        df = pl.DataFrame(time_series_data)
 
-        # Convert date column
+        # Convert date column using Polars
         if "date" in df.columns:
-            df["date"] = pd.to_datetime(df["date"], format="%Y%m%d", errors="coerce")
+            df = df.with_columns(
+                pl.col("date")
+                .cast(pl.Utf8)
+                .str.strptime(pl.Datetime, "%Y%m%d", strict=False)
+                .alias("date")
+            )
 
         # Sort by date
-        df = df.sort_values("date").reset_index(drop=True)
+        df = df.sort("date")
 
-        logger.info(f"Created SMAP time series with {len(df)} valid points")
+        logger.info(f"Created SMAP time series with {df.height} valid points")
 
         return df
 

@@ -7,7 +7,7 @@ forecasting accuracy compared to standard ARIMA methods.
 """
 
 import numpy as np
-import pandas as pd
+import polars as pl
 from datetime import datetime, timedelta
 import logging
 import matplotlib.pyplot as plt
@@ -30,7 +30,8 @@ except ImportError as e:
 
 def generate_sample_degradation_data(n_days=365, noise_level=0.02):
     """Generate sample pole health degradation time series."""
-    dates = pd.date_range(start="2023-01-01", periods=n_days, freq="D")
+    start_date = datetime(2023, 1, 1)
+    dates = [start_date + timedelta(days=i) for i in range(n_days)]
 
     # Simulate degradation: declining health over time with seasonal variations
     trend = np.linspace(100, 70, n_days)  # Health score declining
@@ -49,7 +50,11 @@ def generate_sample_degradation_data(n_days=365, noise_level=0.02):
     health_scores = trend + seasonal + noise + shocks
     health_scores = np.clip(health_scores, 0, 100)  # Clamp to valid range
 
-    return pd.Series(health_scores, index=dates, name="health_score")
+    # Return as Polars Series (DataFrame with date and value columns)
+    return pl.DataFrame({
+        "date": dates,
+        "health_score": health_scores
+    })
 
 
 def example_ensemble_forecasting():
@@ -62,7 +67,20 @@ def example_ensemble_forecasting():
 
     # Generate sample data
     data = generate_sample_degradation_data(n_days=500, noise_level=0.03)
-    logger.info(f"Generated {len(data)} days of pole health data")
+    logger.info(f"Generated {data.height} days of pole health data")
+    
+    # Convert to pandas Series for compatibility with EnsembleForecaster if needed
+    # (The forecaster may expect pandas Series with DatetimeIndex)
+    try:
+        import pandas as pd
+        data_series = pd.Series(
+            data["health_score"].to_numpy(),
+            index=pd.to_datetime(data["date"].to_list()),
+            name="health_score"
+        )
+    except ImportError:
+        # If pandas not available, use Polars DataFrame directly
+        data_series = data
 
     # Create forecaster
     forecaster = EnsembleForecaster(
@@ -247,3 +265,4 @@ def main():
 
 if __name__ == "__main__":
     main()
+

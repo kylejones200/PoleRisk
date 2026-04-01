@@ -506,3 +506,4 @@ class EnsembleAnomalyDetector:
             anomaly_rate=anomaly_rate,
             detector_agreement=detector_agreement,
         )
+

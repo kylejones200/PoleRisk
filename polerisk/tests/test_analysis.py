@@ -39,8 +39,8 @@ class TestStatisticalAnalyzer(unittest.TestCase):
             0, 0.05, self.n_samples
         )
 
-        # Create DataFrame
-        self.test_data = pd.DataFrame(
+        # Create DataFrame using Polars
+        self.test_data = pl.DataFrame(
             {"observed": self.true_values, "predicted": self.predicted_values}
         )
 

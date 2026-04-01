@@ -3,6 +3,8 @@ Core functionality for matching in-situ and satellite soil moisture data.
 
 This module provides functions for matching in-situ soil moisture measurements
 with satellite-derived soil moisture data from AMSR2 LPRM.
+
+Now uses Polars for all DataFrame operations.
 """
 
 import logging
@@ -10,9 +12,11 @@ from pathlib import Path
 from typing import List, Optional, Tuple
 
 import numpy as np
-import pandas as pd
+import polars as pl
+from polars import DataFrame, LazyFrame
 
 from ..utils.time_utils import utc2local
+from .._types import Frame, LFrame
 
 # Constants for time window filtering
 MINUTES_PER_HOUR = 60
@@ -21,7 +25,7 @@ MORNING_WINDOW_END_MINUTES = 150  # 02:30
 MISSING_DATA_VALUE = -9999
 
 
-def _read_insitu_data(in_situ_path: Path) -> pd.DataFrame:
+def _read_insitu_data(in_situ_path: Path) -> Frame:
     """
     Read and preprocess in-situ soil moisture data from a file.
 
@@ -29,11 +33,10 @@ def _read_insitu_data(in_situ_path: Path) -> pd.DataFrame:
         in_situ_path: Path to the in-situ data file.
 
     Returns:
-        A DataFrame containing the processed in-situ data.
+        A Polars DataFrame containing the processed in-situ data.
 
     Raises:
         FileNotFoundError: If the specified in_situ_path does not exist.
-        pd.errors.EmptyDataError: If the input file is empty.
     """
     column_names = [
         "utc_date",
@@ -54,24 +57,27 @@ def _read_insitu_data(in_situ_path: Path) -> pd.DataFrame:
     ]
 
     try:
-        df = pd.read_csv(
-            in_situ_path,
-            delim_whitespace=True,
-            header=None,
-            names=column_names,
-            na_values=[
-                MISSING_DATA_VALUE,
-                float(MISSING_DATA_VALUE),
+        # Use Polars to read whitespace-delimited file
+        lf = pl.scan_csv(
+            str(in_situ_path),
+            separator=r"\s+",
+            has_header=False,
+            new_columns=column_names,
+            null_values=[
                 str(MISSING_DATA_VALUE),
                 f"{MISSING_DATA_VALUE}.0",
             ],
-            dtype={"utc_date": str, "utc_time": str},
+            try_parse_dates=False,  # We'll parse dates manually
         )
 
-        # Convert date and time to datetime
-        df["datetime_utc"] = pd.to_datetime(
-            df["utc_date"] + " " + df["utc_time"], format="%Y%m%d %H:%M"
-        )
+        # Convert date and time to datetime using Polars expressions
+        df = lf.with_columns(
+            pl.concat_str([
+                pl.col("utc_date"),
+                pl.lit(" "),
+                pl.col("utc_time")
+            ]).str.strptime(pl.Datetime, "%Y%m%d %H:%M").alias("datetime_utc")
+        ).collect()
 
         return df
 
@@ -81,56 +87,61 @@ def _read_insitu_data(in_situ_path: Path) -> pd.DataFrame:
 
 
 def _convert_to_local_time(
-    data: pd.DataFrame,
-) -> Tuple[List[str], List[str], List[float]]:
+    data: Frame,
+) -> Tuple[List[str], List[str], List[float], Frame]:
     """
     Convert UTC times to local times and filter valid soil moisture measurements.
 
-    Uses vectorized operations for better performance.
+    Uses Polars expressions for better performance.
 
     Args:
-        data: DataFrame containing in-situ measurements.
+        data: Polars DataFrame containing in-situ measurements.
 
     Returns:
-        A tuple containing three lists:
+        A tuple containing:
             - local_dates: List of local dates in 'YYYYMMDD' format
             - local_times: List of local times in 'HH:MM' format
             - local_sm: List of soil moisture values
+            - valid_data: Filtered Polars DataFrame with valid rows (for later lookup)
     """
     logger = logging.getLogger(__name__)
 
-    # Filter out rows with missing critical data using vectorized operations
-    valid_mask = data["lat"].notna() & data["lon"].notna() & data["sm"].notna()
-    valid_data = data[valid_mask].copy()
+    # Filter out rows with missing critical data using Polars expressions
+    valid_data = data.filter(
+        pl.col("lat").is_not_null() &
+        pl.col("lon").is_not_null() &
+        pl.col("sm").is_not_null()
+    )
 
-    if valid_data.empty:
+    if valid_data.height == 0:
         logger.warning("No valid rows found in input data")
-        return [], [], []
+        return [], [], [], valid_data
 
-    # Vectorized conversion to local time
+    # Convert to local time - need to iterate for utc2local function
+    # This is a boundary where we need Python function calls
     local_dates = []
     local_times = []
     local_sm = []
 
-    for idx in valid_data.index:
+    for row in valid_data.iter_rows(named=True):
         try:
-            lon = valid_data.loc[idx, "lon"]
-            utc_date = valid_data.loc[idx, "utc_date"]
-            utc_time = valid_data.loc[idx, "utc_time"]
-            sm = valid_data.loc[idx, "sm"]
+            lon = row["lon"]
+            utc_date = str(row["utc_date"])
+            utc_time = str(row["utc_time"])
+            sm = float(row["sm"])
 
             # Convert to local time
             local_date, local_time = utc2local(lon, utc_date, utc_time)
 
             local_dates.append(local_date)
             local_times.append(local_time)
-            local_sm.append(float(sm))
+            local_sm.append(sm)
 
         except Exception as e:
-            logger.warning(f"Error processing row {idx}: {e}")
+            logger.warning(f"Error processing row: {e}")
             continue
 
-    return local_dates, local_times, local_sm
+    return local_dates, local_times, local_sm, valid_data
 
 
 def _get_morning_measurements(
@@ -219,8 +230,8 @@ def match_insitu_with_lprm(
     # Read and preprocess in-situ data
     in_situ_data = _read_insitu_data(in_situ_path)
 
-    # Convert to local time
-    local_dates, local_times, local_sm = _convert_to_local_time(in_situ_data)
+    # Convert to local time (also returns valid_data for row lookup)
+    local_dates, local_times, local_sm, valid_data = _convert_to_local_time(in_situ_data)
 
     # Group by date
     unique_dates = sorted(set(local_dates))
@@ -260,11 +271,20 @@ def match_insitu_with_lprm(
             avg_sm = np.mean(morning_sm)
 
             # Get corresponding satellite data
-            # For now, we'll just use the first measurement's location
-            # In a real implementation, you might want to handle this differently
-            idx = date_mask.index(True)
-            lat = in_situ_data.iloc[idx]["lat"]
-            lon = in_situ_data.iloc[idx]["lon"]
+            # Find the first row in valid_data that matches this local date
+            # We need to match by finding the index in local_dates array
+            date_indices = [i for i, d in enumerate(local_dates) if d == date]
+            if date_indices:
+                # Use first matching index to get corresponding row from valid_data
+                idx = date_indices[0]
+                row = valid_data.row(idx, named=True)
+                lat = row["lat"]
+                lon = row["lon"]
+            else:
+                # Fallback: use first row of valid data
+                first_row = valid_data.row(0, named=True)
+                lat = first_row["lat"]
+                lon = first_row["lon"]
 
             # Get satellite data
             sat_sm = get_lprm_des(date, lat, lon, lat_lprm, lon_lprm)

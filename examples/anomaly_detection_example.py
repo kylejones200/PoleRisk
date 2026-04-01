@@ -6,7 +6,7 @@ to detect anomalies in time series data.
 """
 
 import numpy as np
-import pandas as pd
+import polars as pl
 from datetime import datetime, timedelta
 import logging
 
@@ -30,7 +30,8 @@ def generate_sample_data(n_samples=365, anomaly_indices=None):
         anomaly_indices = [50, 150, 250, 300]
 
     # Generate baseline seasonal pattern
-    dates = pd.date_range(start="2023-01-01", periods=n_samples, freq="D")
+    start_date = datetime(2023, 1, 1)
+    dates = [start_date + timedelta(days=i) for i in range(n_samples)]
 
     # Seasonal pattern: higher moisture in winter/spring
     seasonal_pattern = 0.25 + 0.1 * np.sin(2 * np.pi * np.arange(n_samples) / 365.25)
@@ -242,3 +243,4 @@ def main():
 
 if __name__ == "__main__":
     main()
+

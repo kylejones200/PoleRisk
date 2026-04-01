@@ -1,13 +1,18 @@
 """
 Soil condition analysis and pole health assessment algorithms.
+
+Now uses Polars for all DataFrame operations. Pandas is only used in adapters
+for external library integration (ts2net, anomaly-detection-toolkit).
 """
 
 import numpy as np
-import pandas as pd
 from typing import Dict, List, Optional, Tuple, Union
 from datetime import datetime, timedelta
 import logging
 from dataclasses import asdict
+
+import polars as pl
+from .._types import Frame, LFrame
 
 from .pole_data import PoleInfo, SoilSample, PoleHealthMetrics, WeatherData
 from ..analysis.statistics import calculate_correlation, calculate_rmse
@@ -241,6 +246,7 @@ class SoilConditionAnalyzer:
         if use_network_analysis and len(moisture_values) >= MIN_SAMPLES_FOR_NETWORK:
             try:
                 from .ts2net_integration import TS2NetAnalyzer, NetworkMethod
+                # pandas import only for adapter boundary (ts2net expects pandas)
                 import pandas as pd
 
                 analyzer = TS2NetAnalyzer()
@@ -305,6 +311,7 @@ class SoilConditionAnalyzer:
                     AnomalyDetectionMethod,
                     EnsembleAnomalyDetector,
                 )
+                # pandas import only for adapter boundary (anomaly-detection-toolkit expects pandas)
                 import pandas as pd
 
                 # Use ensemble detection for robust results

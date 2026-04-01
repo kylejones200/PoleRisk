@@ -1,8 +1,18 @@
+"""
+Core functionality for matching in-situ and satellite soil moisture data.
+
+Now uses Polars for all DataFrame operations.
+"""
+
 import numpy as np
-import pandas as pd
+import polars as pl
 import logging
-from utc2local import utc2local
-from getlprm_des import get_lprm_des
+from typing import Tuple, List
+from pathlib import Path
+
+from ..utils.time_utils import utc2local
+from .lprm_utils import get_lprm_des
+from .._types import Frame
 
 # Set up logging
 logging.basicConfig(
@@ -13,22 +23,21 @@ logging.basicConfig(
 )
 
 
-def _read_insitu_data(in_situ_path):
+def _read_insitu_data(in_situ_path: Path) -> Frame:
     """
     Read and preprocess in-situ soil moisture data from a file.
 
     Args:
-        in_situ_path (str): Path to the in-situ data file. The file should be a
+        in_situ_path: Path to the in-situ data file. The file should be a
             space-separated text file with specific columns including date, time,
             latitude, longitude, and soil moisture measurements.
 
     Returns:
-        pandas.DataFrame: A DataFrame containing the processed in-situ data with
+        Polars DataFrame containing the processed in-situ data with
             columns for UTC date, UTC time, latitude, longitude, and soil moisture.
 
     Raises:
         FileNotFoundError: If the specified in_situ_path does not exist.
-        pd.errors.EmptyDataError: If the input file is empty.
     """
     column_names = [
         "utc_date",
@@ -48,46 +57,61 @@ def _read_insitu_data(in_situ_path):
         "f2",
     ]
 
-    # Read the data
-    data = pd.read_csv(
-        in_situ_path,
-        delim_whitespace=True,
-        header=None,
-        names=column_names,
-        na_values=["-9999", "NaN", "NA", "N/A", "nan", "null"],
+    # Read the data using Polars
+    data = pl.scan_csv(
+        str(in_situ_path),
+        separator=r"\s+",
+        has_header=False,
+        new_columns=column_names,
+        null_values=["-9999", "NaN", "NA", "N/A", "nan", "null"],
     )
 
-    # Filter out invalid soil moisture values (should be between 0 and 1)
-    data["sm"] = data["sm"].where((data["sm"] >= 0) & (data["sm"] <= 1), np.nan)
+    # Filter out invalid soil moisture values (should be between 0 and 1) using Polars expressions
+    data = data.with_columns(
+        pl.when((pl.col("sm") >= 0) & (pl.col("sm") <= 1))
+        .then(pl.col("sm"))
+        .otherwise(None)
+        .alias("sm")
+    ).collect()
+
     return data
 
 
-def _convert_to_local_time(data):
+def _convert_to_local_time(data: Frame) -> Tuple[List[str], List[str], List[float]]:
     """
     Convert UTC times to local times and filter valid soil moisture measurements.
 
     Args:
-        data (pandas.DataFrame): DataFrame containing in-situ measurements with
+        data: Polars DataFrame containing in-situ measurements with
             columns 'utc_date', 'utc_time', 'lat', 'lon', and 'sm' (soil moisture).
 
     Returns:
-        tuple: A tuple containing three lists:
-            - local_dates (list): List of local dates in 'YYYYMMDD' format
-            - local_times (list): List of local times in 'HH:MM' format
-            - local_sm (list): List of soil moisture values corresponding to the local times
+        A tuple containing three lists:
+            - local_dates: List of local dates in 'YYYYMMDD' format
+            - local_times: List of local times in 'HH:MM' format
+            - local_sm: List of soil moisture values corresponding to the local times
     """
     local_dates, local_times, local_sm = [], [], []
-    lon = data["lon"].iloc[0]  # Longitude is constant for all rows
-    for _, row in data.iterrows():
-        if pd.notna(row["sm"]):
-            local_date, local_time = utc2local(
-                lon,
-                row["utc_date"].replace("-", ""),  # Convert YYYY-MM-DD to YYYYMMDD
-                row["utc_time"],
-            )
-            local_dates.append(local_date)
-            local_times.append(local_time)
-            local_sm.append(row["sm"])
+    
+    # Filter valid rows using Polars
+    valid_data = data.filter(pl.col("sm").is_not_null())
+    
+    if valid_data.height == 0:
+        return [], [], []
+    
+    # Get longitude from first row (assumed constant)
+    lon = valid_data["lon"][0]
+    
+    # Iterate over rows to convert times
+    for row in valid_data.iter_rows(named=True):
+        utc_date = str(row["utc_date"]).replace("-", "")  # Convert YYYY-MM-DD to YYYYMMDD
+        utc_time = str(row["utc_time"])
+        sm = float(row["sm"])
+        
+        local_date, local_time = utc2local(lon, utc_date, utc_time)
+        local_dates.append(local_date)
+        local_times.append(local_time)
+        local_sm.append(sm)
 
     return local_dates, local_times, local_sm
 
@@ -161,7 +185,7 @@ def _log_processing_summary(
             logging.info(f"  {date}")
 
 
-def match_insitu_with_lprm(in_situ_path):
+def match_insitu_with_lprm(in_situ_path: Path) -> Tuple[np.ndarray, np.ndarray, List[str]]:
     """
     Match in-situ soil moisture measurements with satellite data.
 
@@ -173,18 +197,18 @@ def match_insitu_with_lprm(in_situ_path):
     5. Handles missing data and logs processing results
 
     Args:
-        in_situ_path (str): Path to the in-situ data file. The file should be a
+        in_situ_path: Path to the in-situ data file. The file should be a
             space-separated text file with columns for date, time, latitude,
             longitude, and soil moisture measurements.
 
     Returns:
-        tuple: A tuple containing three numpy arrays:
+        A tuple containing three arrays:
             - in_situ_series: Array of in-situ soil moisture values
             - satellite_series: Array of corresponding satellite soil moisture values
-            - result_dates: Array of dates corresponding to the measurements
+            - result_dates: List of dates corresponding to the measurements
 
     Example:
-        >>> in_situ, satellite, dates = match_insitu_with_lprm('path/to/insitu.txt')
+        >>> in_situ, satellite, dates = match_insitu_with_lprm(Path('path/to/insitu.txt'))
         logger.debug(f"Processed {len(dates)} days of data")
 
     Notes:
@@ -193,7 +217,7 @@ def match_insitu_with_lprm(in_situ_path):
     """
     # Read and preprocess the data
     data = _read_insitu_data(in_situ_path)
-    lat, lon = data["lat"].iloc[0], data["lon"].iloc[0]
+    lat, lon = data["lat"][0], data["lon"][0]
     local_dates, local_times, local_sm = _convert_to_local_time(data)
     # Process data by unique local dates
     unique_dates = sorted(set(local_dates))

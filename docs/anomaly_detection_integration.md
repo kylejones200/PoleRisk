@@ -217,3 +217,4 @@ python examples/anomaly_detection_example.py
 - [PyPI package](https://pypi.org/project/anomaly-detection-toolkit/)
 - [Documentation](https://anomaly-detection-toolkit.readthedocs.io/)
 
+

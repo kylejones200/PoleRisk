@@ -10,7 +10,7 @@ import os
 import sys
 import argparse
 import logging
-import pandas as pd
+import polars as pl
 from datetime import datetime
 from pathlib import Path
 
@@ -182,14 +182,14 @@ def assess_pole_fleet(poles: list, soil_samples: list, output_dir: str = "Output
         }
         assessment_data.append(data)
 
-    assessment_df = pd.DataFrame(assessment_data)
+    assessment_df = pl.DataFrame(assessment_data)
     assessment_file = os.path.join(output_dir, "pole_health_assessment.csv")
-    assessment_df.to_csv(assessment_file, index=False)
+    assessment_df.write_csv(assessment_file)
     logger.info(f"Saved detailed assessment to {assessment_file}")
 
     # Save maintenance schedule
     schedule_file = os.path.join(output_dir, "maintenance_schedule.csv")
-    schedule_df.to_csv(schedule_file, index=False)
+    schedule_df.write_csv(schedule_file)
     logger.info(f"Saved maintenance schedule to {schedule_file}")
 
     # Save summary report

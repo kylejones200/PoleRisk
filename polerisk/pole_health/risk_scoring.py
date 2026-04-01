@@ -1,13 +1,17 @@
 """
 Risk scoring and maintenance scheduling for utility poles.
+
+Now uses Polars for all DataFrame operations.
 """
 
 import numpy as np
-import pandas as pd
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, List, Optional, Tuple, Union
 from datetime import datetime, timedelta
 import logging
 from dataclasses import asdict
+
+import polars as pl
+from .._types import Frame, LFrame
 
 from .pole_data import PoleInfo, PoleHealthMetrics, PoleDatabase
 
@@ -220,7 +224,7 @@ class MaintenanceScheduler:
         self,
         poles_data: List[Tuple[PoleInfo, PoleHealthMetrics]],
         current_date: Optional[datetime] = None,
-    ) -> pd.DataFrame:
+    ) -> Frame:
         """
         Create optimized maintenance schedule for a fleet of poles.
 
@@ -229,7 +233,7 @@ class MaintenanceScheduler:
             current_date: Current date for scheduling (defaults to now)
 
         Returns:
-            DataFrame with maintenance schedule
+            Polars DataFrame with maintenance schedule
         """
         if current_date is None:
             current_date = datetime.now()
@@ -277,14 +281,19 @@ class MaintenanceScheduler:
                 }
             )
 
-        df = pd.DataFrame(schedule_data)
+        df = pl.DataFrame(schedule_data)
 
-        # Sort by priority and urgency
+        # Sort by priority and urgency using Polars expressions
         priority_order = {"critical": 0, "high": 1, "medium": 2, "low": 3}
-        df["priority_rank"] = df["maintenance_priority"].map(priority_order)
-        df = df.sort_values(["priority_rank", "days_until_action", "health_score"])
+        df = df.with_columns(
+            pl.col("maintenance_priority").map_elements(
+                lambda x: priority_order.get(x, 99), return_dtype=pl.Int64
+            ).alias("priority_rank")
+        ).sort(
+            ["priority_rank", "days_until_action", "health_score"]
+        ).drop("priority_rank")
 
-        return df.drop("priority_rank", axis=1)
+        return df
 
     def _determine_maintenance_window(self, metrics: PoleHealthMetrics) -> str:
         """Determine appropriate maintenance window based on health metrics."""
@@ -379,16 +388,16 @@ class MaintenanceScheduler:
         return round(total_cost, 2)
 
     def generate_maintenance_report(
-        self, schedule_df: pd.DataFrame, budget_limit: Optional[float] = None
+        self, schedule_df: Frame, budget_limit: Optional[float] = None
     ) -> Dict:
         """Generate comprehensive maintenance report with budget analysis."""
         report = {}
 
-        # Summary statistics
-        total_poles = len(schedule_df)
-        urgent_poles = len(
-            schedule_df[schedule_df["maintenance_window"].isin(["emergency", "urgent"])]
-        )
+        # Summary statistics using Polars
+        total_poles = schedule_df.height
+        urgent_poles = schedule_df.filter(
+            pl.col("maintenance_window").is_in(["emergency", "urgent"])
+        ).height
         total_estimated_cost = schedule_df["estimated_cost"].sum()
 
         report["summary"] = {
@@ -403,15 +412,26 @@ class MaintenanceScheduler:
             ),
         }
 
-        # Priority breakdown
-        priority_counts = schedule_df["maintenance_priority"].value_counts().to_dict()
-        priority_costs = (
-            schedule_df.groupby("maintenance_priority")["estimated_cost"]
-            .sum()
-            .to_dict()
+        # Priority breakdown using Polars group_by
+        priority_counts = (
+            schedule_df.group_by("maintenance_priority")
+            .agg(pl.count().alias("count"))
+            .to_dicts()
         )
+        priority_counts_dict = {
+            item["maintenance_priority"]: item["count"] for item in priority_counts
+        }
+        
+        priority_costs = (
+            schedule_df.group_by("maintenance_priority")
+            .agg(pl.col("estimated_cost").sum().alias("cost"))
+            .to_dicts()
+        )
+        priority_costs_dict = {
+            item["maintenance_priority"]: item["cost"] for item in priority_costs
+        }
 
-        report["by_priority"] = {"counts": priority_counts, "costs": priority_costs}
+        report["by_priority"] = {"counts": priority_counts_dict, "costs": priority_costs_dict}
 
         # Budget analysis
         if budget_limit:
@@ -427,23 +447,29 @@ class MaintenanceScheduler:
         return report
 
     def _analyze_budget_constraints(
-        self, schedule_df: pd.DataFrame, budget_limit: float
+        self, schedule_df: Frame, budget_limit: float
     ) -> Dict:
         """Analyze what can be accomplished within budget constraints."""
-        # Sort by priority and cost-effectiveness
-        sorted_df = schedule_df.sort_values(
-            ["maintenance_priority", "estimated_cost"]
-        ).copy()
+        # Sort by priority and cost-effectiveness using Polars
+        priority_order = {"critical": 0, "high": 1, "medium": 2, "low": 3}
+        sorted_df = schedule_df.with_columns(
+            pl.col("maintenance_priority").map_elements(
+                lambda x: priority_order.get(x, 99), return_dtype=pl.Int64
+            ).alias("_priority_rank")
+        ).sort(
+            ["_priority_rank", "estimated_cost"]
+        ).with_columns(
+            # Cumulative sum calculation using Polars
+            pl.col("estimated_cost").cumsum().alias("cumulative_cost")
+        ).drop("_priority_rank")
 
-        # Vectorized cumulative sum calculation
-        sorted_df["cumulative_cost"] = sorted_df["estimated_cost"].cumsum()
-
-        # Find all poles within budget using vectorized operation
-        within_budget_mask = sorted_df["cumulative_cost"] <= budget_limit
-        affordable_poles = sorted_df[within_budget_mask]["pole_id"].tolist()
+        # Find all poles within budget using Polars filter
+        within_budget = sorted_df.filter(pl.col("cumulative_cost") <= budget_limit)
+        
+        affordable_poles = within_budget["pole_id"].to_list()
         cumulative_cost = (
-            sorted_df[within_budget_mask]["cumulative_cost"].iloc[-1]
-            if within_budget_mask.any()
+            within_budget["cumulative_cost"].tail(1).item()
+            if within_budget.height > 0
             else 0.0
         )
 
@@ -457,23 +483,30 @@ class MaintenanceScheduler:
                 if budget_limit > 0
                 else 0.0
             ),
-            "poles_deferred": len(schedule_df) - len(affordable_poles),
+            "poles_deferred": schedule_df.height - len(affordable_poles),
             "cost_deferred": schedule_df["estimated_cost"].sum() - cumulative_cost,
         }
 
-    def _analyze_maintenance_timeline(self, schedule_df: pd.DataFrame) -> Dict:
+    def _analyze_maintenance_timeline(self, schedule_df: Frame) -> Dict:
         """Analyze maintenance timeline and resource requirements."""
-        # Group by maintenance window
+        # Group by maintenance window using Polars
         timeline_groups = (
-            schedule_df.groupby("maintenance_window")
-            .agg(
-                {
-                    "pole_id": "count",
-                    "estimated_cost": "sum",
-                    "days_until_action": "mean",
-                }
-            )
-            .rename(columns={"pole_id": "pole_count"})
+            schedule_df.group_by("maintenance_window")
+            .agg([
+                pl.count().alias("pole_count"),
+                pl.col("estimated_cost").sum().alias("estimated_cost"),
+                pl.col("days_until_action").mean().alias("days_until_action"),
+            ])
         )
 
-        return timeline_groups.to_dict("index")
+        # Convert to dict format similar to pandas
+        result = {}
+        for row in timeline_groups.iter_rows(named=True):
+            window = row["maintenance_window"]
+            result[window] = {
+                "pole_count": row["pole_count"],
+                "estimated_cost": row["estimated_cost"],
+                "days_until_action": row["days_until_action"],
+            }
+
+        return result
