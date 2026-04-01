@@ -14,21 +14,24 @@ from ._types import Frame, LFrame
 logger = None
 try:
     import logging
+
     logger = logging.getLogger(__name__)
 except ImportError:
     pass
 
 
-def load_table(path_or_obj: Union[str, Path, pl.LazyFrame, pl.DataFrame]) -> pl.LazyFrame:
+def load_table(
+    path_or_obj: Union[str, Path, pl.LazyFrame, pl.DataFrame],
+) -> pl.LazyFrame:
     """
     Load a table from a file path or convert an existing frame to LazyFrame.
-    
+
     This is the primary entry point for loading data into the polerisk system.
     All internal code should use this function for data loading.
-    
+
     Args:
         path_or_obj: File path (str or Path) or existing Polars frame
-        
+
     Returns:
         LazyFrame ready for transformations
     """
@@ -42,10 +45,10 @@ def write_table(
 ) -> None:
     """
     Write a DataFrame or LazyFrame to disk.
-    
+
     Prefers Parquet format by default for performance and type preservation.
     Supports CSV for compatibility.
-    
+
     Args:
         df_or_lf: DataFrame or LazyFrame to write
         path: Output file path
@@ -53,13 +56,13 @@ def write_table(
     """
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    
+
     # Ensure we have a DataFrame (collect if LazyFrame)
     if isinstance(df_or_lf, pl.LazyFrame):
         df = df_or_lf.collect()
     else:
         df = df_or_lf
-    
+
     if format == "parquet":
         df.write_parquet(str(path))
     elif format == "csv":
@@ -69,4 +72,3 @@ def write_table(
 
 
 __all__ = ["load_table", "write_table"]
-

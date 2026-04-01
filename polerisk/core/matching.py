@@ -72,11 +72,9 @@ def _read_insitu_data(in_situ_path: Path) -> Frame:
 
         # Convert date and time to datetime using Polars expressions
         df = lf.with_columns(
-            pl.concat_str([
-                pl.col("utc_date"),
-                pl.lit(" "),
-                pl.col("utc_time")
-            ]).str.strptime(pl.Datetime, "%Y%m%d %H:%M").alias("datetime_utc")
+            pl.concat_str([pl.col("utc_date"), pl.lit(" "), pl.col("utc_time")])
+            .str.strptime(pl.Datetime, "%Y%m%d %H:%M")
+            .alias("datetime_utc")
         ).collect()
 
         return df
@@ -108,9 +106,9 @@ def _convert_to_local_time(
 
     # Filter out rows with missing critical data using Polars expressions
     valid_data = data.filter(
-        pl.col("lat").is_not_null() &
-        pl.col("lon").is_not_null() &
-        pl.col("sm").is_not_null()
+        pl.col("lat").is_not_null()
+        & pl.col("lon").is_not_null()
+        & pl.col("sm").is_not_null()
     )
 
     if valid_data.height == 0:
@@ -231,7 +229,9 @@ def match_insitu_with_lprm(
     in_situ_data = _read_insitu_data(in_situ_path)
 
     # Convert to local time (also returns valid_data for row lookup)
-    local_dates, local_times, local_sm, valid_data = _convert_to_local_time(in_situ_data)
+    local_dates, local_times, local_sm, valid_data = _convert_to_local_time(
+        in_situ_data
+    )
 
     # Group by date
     unique_dates = sorted(set(local_dates))

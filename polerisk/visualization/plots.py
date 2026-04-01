@@ -46,7 +46,7 @@ def plot_time_series(df: Frame, output_dir: str = "Analysis") -> str:
 
     # Convert to pandas at matplotlib boundary (adapter)
     df_pd = to_pandas_for_plots(df)
-    
+
     # Set date as index if it exists as a column
     if "date" in df_pd.columns and "date" not in df_pd.index.names:
         df_pd = df_pd.set_index("date")
@@ -58,7 +58,9 @@ def plot_time_series(df: Frame, output_dir: str = "Analysis") -> str:
     ax.plot(df_pd.index, df_pd["in_situ"], "b-", label="In-situ", linewidth=2)
 
     # Plot satellite data
-    ax.plot(df_pd.index, df_pd["satellite"], "r--", label="Satellite (LPRM)", linewidth=2)
+    ax.plot(
+        df_pd.index, df_pd["satellite"], "r--", label="Satellite (LPRM)", linewidth=2
+    )
 
     ax.set_title("Time Series of Soil Moisture", fontsize=14, pad=15)
     ax.set_xlabel("Date")
@@ -110,7 +112,7 @@ def plot_scatter(df: Frame, output_dir: str = "Analysis") -> str:
     # Calculate statistics using Polars/NumPy
     in_situ_vals = valid_data["in_situ"].to_numpy()
     satellite_vals = valid_data["satellite"].to_numpy()
-    
+
     r, _ = stats.pearsonr(in_situ_vals, satellite_vals)
     bias = np.mean(satellite_vals - in_situ_vals)
     rmse = np.sqrt(np.mean((satellite_vals - in_situ_vals) ** 2))
@@ -205,9 +207,7 @@ def plot_distributions(df: Frame, output_dir: str = "Analysis") -> str:
     return str(output_path)
 
 
-def plot_vegetation_terrain_analysis(
-    df: Frame, output_dir: str = "Analysis"
-) -> str:
+def plot_vegetation_terrain_analysis(df: Frame, output_dir: str = "Analysis") -> str:
     """
     Generate boxplots showing performance across different vegetation and terrain conditions.
 
@@ -313,11 +313,11 @@ def plot_site_map(df: Frame, output_dir: str = "Analysis") -> str:
     # Ensure we have a DataFrame
     if isinstance(df, pl.LazyFrame):
         df = df.collect()
-    
+
     # Extract coordinates for plotting
     lon_vals = df["lon"].to_numpy()
     lat_vals = df["lat"].to_numpy()
-    
+
     # Plot the sites
     ax.scatter(
         lon_vals,
@@ -368,17 +368,17 @@ def create_dashboard(df: Frame, output_dir: str = "Analysis") -> str:
     # Ensure we have a DataFrame
     if isinstance(df, pl.LazyFrame):
         df = df.collect()
-    
+
     # Filter valid data using Polars
     valid_data = df.filter(
         pl.col("in_situ").is_not_null() & pl.col("satellite").is_not_null()
     )
-    
+
     if valid_data.height > 0:
         # Convert to NumPy for statistics
         in_situ_vals = valid_data["in_situ"].to_numpy()
         satellite_vals = valid_data["satellite"].to_numpy()
-        
+
         r, _ = stats.pearsonr(in_situ_vals, satellite_vals)
         bias = np.mean(satellite_vals - in_situ_vals)
         rmse = np.sqrt(np.mean((satellite_vals - in_situ_vals) ** 2))

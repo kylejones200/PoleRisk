@@ -46,7 +46,7 @@ class TestMatchingFunctions(unittest.TestCase):
     # that have been refactored or removed during the Polars migration.
     # These functions may need to be re-implemented or the tests updated
     # to match the new API.
-    
+
     # def test_match_temporal_data_with_tolerance(self):
     #     """Test temporal matching with time tolerance."""
     #     # This test needs to be updated for the new Polars-based API

@@ -285,13 +285,17 @@ class MaintenanceScheduler:
 
         # Sort by priority and urgency using Polars expressions
         priority_order = {"critical": 0, "high": 1, "medium": 2, "low": 3}
-        df = df.with_columns(
-            pl.col("maintenance_priority").map_elements(
-                lambda x: priority_order.get(x, 99), return_dtype=pl.Int64
-            ).alias("priority_rank")
-        ).sort(
-            ["priority_rank", "days_until_action", "health_score"]
-        ).drop("priority_rank")
+        df = (
+            df.with_columns(
+                pl.col("maintenance_priority")
+                .map_elements(
+                    lambda x: priority_order.get(x, 99), return_dtype=pl.Int64
+                )
+                .alias("priority_rank")
+            )
+            .sort(["priority_rank", "days_until_action", "health_score"])
+            .drop("priority_rank")
+        )
 
         return df
 
@@ -421,7 +425,7 @@ class MaintenanceScheduler:
         priority_counts_dict = {
             item["maintenance_priority"]: item["count"] for item in priority_counts
         }
-        
+
         priority_costs = (
             schedule_df.group_by("maintenance_priority")
             .agg(pl.col("estimated_cost").sum().alias("cost"))
@@ -431,7 +435,10 @@ class MaintenanceScheduler:
             item["maintenance_priority"]: item["cost"] for item in priority_costs
         }
 
-        report["by_priority"] = {"counts": priority_counts_dict, "costs": priority_costs_dict}
+        report["by_priority"] = {
+            "counts": priority_counts_dict,
+            "costs": priority_costs_dict,
+        }
 
         # Budget analysis
         if budget_limit:
@@ -452,20 +459,27 @@ class MaintenanceScheduler:
         """Analyze what can be accomplished within budget constraints."""
         # Sort by priority and cost-effectiveness using Polars
         priority_order = {"critical": 0, "high": 1, "medium": 2, "low": 3}
-        sorted_df = schedule_df.with_columns(
-            pl.col("maintenance_priority").map_elements(
-                lambda x: priority_order.get(x, 99), return_dtype=pl.Int64
-            ).alias("_priority_rank")
-        ).sort(
-            ["_priority_rank", "estimated_cost"]
-        ).with_columns(
-            # Cumulative sum calculation using Polars
-            pl.col("estimated_cost").cumsum().alias("cumulative_cost")
-        ).drop("_priority_rank")
+        sorted_df = (
+            schedule_df.with_columns(
+                pl.col("maintenance_priority")
+                .map_elements(
+                    lambda x: priority_order.get(x, 99), return_dtype=pl.Int64
+                )
+                .alias("_priority_rank")
+            )
+            .sort(["_priority_rank", "estimated_cost"])
+            .with_columns(
+                # Cumulative sum calculation using Polars
+                pl.col("estimated_cost")
+                .cumsum()
+                .alias("cumulative_cost")
+            )
+            .drop("_priority_rank")
+        )
 
         # Find all poles within budget using Polars filter
         within_budget = sorted_df.filter(pl.col("cumulative_cost") <= budget_limit)
-        
+
         affordable_poles = within_budget["pole_id"].to_list()
         cumulative_cost = (
             within_budget["cumulative_cost"].tail(1).item()
@@ -490,13 +504,12 @@ class MaintenanceScheduler:
     def _analyze_maintenance_timeline(self, schedule_df: Frame) -> Dict:
         """Analyze maintenance timeline and resource requirements."""
         # Group by maintenance window using Polars
-        timeline_groups = (
-            schedule_df.group_by("maintenance_window")
-            .agg([
+        timeline_groups = schedule_df.group_by("maintenance_window").agg(
+            [
                 pl.count().alias("pole_count"),
                 pl.col("estimated_cost").sum().alias("estimated_cost"),
                 pl.col("days_until_action").mean().alias("days_until_action"),
-            ])
+            ]
         )
 
         # Convert to dict format similar to pandas

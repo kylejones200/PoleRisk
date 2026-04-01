@@ -38,30 +38,27 @@ class FeatureEngineer:
         # Ensure we have a DataFrame (not LazyFrame)
         if isinstance(df, pl.LazyFrame):
             df = df.collect()
-        
+
         if "date" not in df.columns:
             raise ValueError("DataFrame must have a 'date' column")
 
         # Extract month using Polars
-        df = df.with_columns(
-            pl.col("date").dt.month().alias("month")
-        )
+        df = df.with_columns(pl.col("date").dt.month().alias("month"))
 
         # Learn seasonal patterns using Polars group_by
         for col in ["in_situ", "satellite"]:
             if col in df.columns:
-                monthly_stats = df.group_by("month").agg([
-                    pl.col(col).mean().alias("mean"),
-                    pl.col(col).std().alias("std")
-                ])
-                
+                monthly_stats = df.group_by("month").agg(
+                    [pl.col(col).mean().alias("mean"), pl.col(col).std().alias("std")]
+                )
+
                 # Convert to dict for lookup
                 self.seasonal_stats[f"{col}_monthly_mean"] = {
-                    row["month"]: row["mean"] 
+                    row["month"]: row["mean"]
                     for row in monthly_stats.iter_rows(named=True)
                 }
                 self.seasonal_stats[f"{col}_monthly_std"] = {
-                    row["month"]: row["std"] 
+                    row["month"]: row["std"]
                     for row in monthly_stats.iter_rows(named=True)
                 }
 
@@ -113,22 +110,22 @@ class FeatureEngineer:
                 # Moving averages using Polars rolling operations
                 for window in [3, 7, 14, 30]:
                     exprs.append(
-                        pl.col(col).rolling_mean(window_size=window, center=True)
+                        pl.col(col)
+                        .rolling_mean(window_size=window, center=True)
                         .alias(f"{col}_ma_{window}")
                     )
 
                 # Moving standard deviations
                 for window in [7, 14]:
                     exprs.append(
-                        pl.col(col).rolling_std(window_size=window, center=True)
+                        pl.col(col)
+                        .rolling_std(window_size=window, center=True)
                         .alias(f"{col}_std_{window}")
                     )
 
                 # Lag features
                 for lag in [1, 3, 7]:
-                    exprs.append(
-                        pl.col(col).shift(lag).alias(f"{col}_lag_{lag}")
-                    )
+                    exprs.append(pl.col(col).shift(lag).alias(f"{col}_lag_{lag}"))
 
                 # Differences
                 exprs.append(pl.col(col).diff(1).alias(f"{col}_diff_1"))
@@ -136,11 +133,13 @@ class FeatureEngineer:
 
                 # Rate of change
                 exprs.append(
-                    ((pl.col(col) / pl.col(col).shift(3)) - 1) * 100
-                     .alias(f"{col}_roc_3"))
+                    ((pl.col(col) / pl.col(col).shift(3)) - 1)
+                    * (100).alias(f"{col}_roc_3")
+                )
                 exprs.append(
-                    ((pl.col(col) / pl.col(col).shift(7)) - 1) * 100
-                     .alias(f"{col}_roc_7"))
+                    ((pl.col(col) / pl.col(col).shift(7)) - 1)
+                    * (100).alias(f"{col}_roc_7")
+                )
 
         if exprs:
             features = features.with_columns(exprs)
@@ -170,23 +169,26 @@ class FeatureEngineer:
                 ):
                     mean_dict = self.seasonal_stats[f"{col}_monthly_mean"]
                     std_dict = self.seasonal_stats[f"{col}_monthly_std"]
-                    
+
                     exprs.append(
-                        pl.col("month").map_elements(
-                            lambda m: mean_dict.get(m, None),
-                            return_dtype=pl.Float64
-                        ).alias(f"{col}_monthly_mean")
+                        pl.col("month")
+                        .map_elements(
+                            lambda m: mean_dict.get(m, None), return_dtype=pl.Float64
+                        )
+                        .alias(f"{col}_monthly_mean")
                     )
                     exprs.append(
-                        pl.col("month").map_elements(
-                            lambda m: std_dict.get(m, None),
-                            return_dtype=pl.Float64
-                        ).alias(f"{col}_monthly_std")
+                        pl.col("month")
+                        .map_elements(
+                            lambda m: std_dict.get(m, None), return_dtype=pl.Float64
+                        )
+                        .alias(f"{col}_monthly_std")
                     )
                     exprs.append(
-                        ((pl.col(col) - pl.col(f"{col}_monthly_mean")) 
-                         / pl.col(f"{col}_monthly_std"))
-                        .alias(f"{col}_seasonal_anomaly")
+                        (
+                            (pl.col(col) - pl.col(f"{col}_monthly_mean"))
+                            / pl.col(f"{col}_monthly_std")
+                        ).alias(f"{col}_seasonal_anomaly")
                     )
 
         if exprs:
@@ -213,16 +215,12 @@ class FeatureEngineer:
             # Create a grouping key based on changes
             is_drying_col = pl.col("satellite").diff() < 0
             is_wetting_col = pl.col("satellite").diff() > 0
-            
+
             # For consecutive counting, we'll use a simpler approach
             # This is a complex operation that might need iteration
             # For now, we'll create basic indicators
-            exprs.append(
-                is_drying_col.cast(pl.Int64).alias("is_drying")
-            )
-            exprs.append(
-                is_wetting_col.cast(pl.Int64).alias("is_wetting")
-            )
+            exprs.append(is_drying_col.cast(pl.Int64).alias("is_drying"))
+            exprs.append(is_wetting_col.cast(pl.Int64).alias("is_wetting"))
 
             # Extreme values indicators
             sat_valid = features.filter(pl.col("satellite").is_not_null())
@@ -273,16 +271,23 @@ def create_temporal_features(df: Frame) -> Frame:
 
     # Seasonal features using map_elements
     season_map = {
-        12: 0, 1: 0, 2: 0,  # Winter
-        3: 1, 4: 1, 5: 1,  # Spring
-        6: 2, 7: 2, 8: 2,  # Summer
-        9: 3, 10: 3, 11: 3,  # Fall
+        12: 0,
+        1: 0,
+        2: 0,  # Winter
+        3: 1,
+        4: 1,
+        5: 1,  # Spring
+        6: 2,
+        7: 2,
+        8: 2,  # Summer
+        9: 3,
+        10: 3,
+        11: 3,  # Fall
     }
     exprs.append(
-        pl.col("month").map_elements(
-            lambda m: season_map.get(m, 0),
-            return_dtype=pl.Int64
-        ).alias("season")
+        pl.col("month")
+        .map_elements(lambda m: season_map.get(m, 0), return_dtype=pl.Int64)
+        .alias("season")
     )
 
     # Cyclical encoding for better ML performance
@@ -293,19 +298,19 @@ def create_temporal_features(df: Frame) -> Frame:
         (pl.lit(2) * pl.lit(np.pi) * pl.col("month") / 12).cos().alias("month_cos")
     )
     exprs.append(
-        (pl.lit(2) * pl.lit(np.pi) * pl.col("day_of_year") / 365.25).sin()
+        (pl.lit(2) * pl.lit(np.pi) * pl.col("day_of_year") / 365.25)
+        .sin()
         .alias("day_of_year_sin")
     )
     exprs.append(
-        (pl.lit(2) * pl.lit(np.pi) * pl.col("day_of_year") / 365.25).cos()
+        (pl.lit(2) * pl.lit(np.pi) * pl.col("day_of_year") / 365.25)
+        .cos()
         .alias("day_of_year_cos")
     )
 
     # Days since start of data
     min_date = features["date"].min()
-    exprs.append(
-        (pl.col("date") - min_date).dt.total_days().alias("days_since_start")
-    )
+    exprs.append((pl.col("date") - min_date).dt.total_days().alias("days_since_start"))
 
     features = features.with_columns(exprs)
 
@@ -334,25 +339,25 @@ def create_weather_features(
         features = df.collect()
     else:
         features = df.clone()
-    
+
     exprs = []
 
     # Temperature features
     if temperature_col and temperature_col in features.columns:
         temp_col = pl.col(temperature_col)
-        
+
         # Temperature-based features
         exprs.append(temp_col.rolling_mean(window_size=3).alias("temp_ma_3"))
         exprs.append(temp_col.rolling_mean(window_size=7).alias("temp_ma_7"))
         exprs.append(
-            (temp_col.rolling_max(window_size=7) - temp_col.rolling_min(window_size=7))
-            .alias("temp_range_7")
+            (
+                temp_col.rolling_max(window_size=7)
+                - temp_col.rolling_min(window_size=7)
+            ).alias("temp_range_7")
         )
 
         # Growing degree days (assuming base temp of 10°C)
-        exprs.append(
-            ((temp_col - 10).clip(lower_bound=0)).cumsum().alias("gdd")
-        )
+        exprs.append(((temp_col - 10).clip(lower_bound=0)).cumsum().alias("gdd"))
 
         # Freezing days
         exprs.append((temp_col < 0).cast(pl.Int64).alias("is_freezing"))
@@ -360,7 +365,7 @@ def create_weather_features(
     # Precipitation features
     if precipitation_col and precipitation_col in features.columns:
         precip_col = pl.col(precipitation_col)
-        
+
         # Cumulative precipitation
         exprs.append(precip_col.rolling_sum(window_size=7).alias("precip_cumsum_7"))
         exprs.append(precip_col.rolling_sum(window_size=14).alias("precip_cumsum_14"))
@@ -373,27 +378,42 @@ def create_weather_features(
     # Humidity features
     if humidity_col and humidity_col in features.columns:
         humidity_col_expr = pl.col(humidity_col)
-        
+
         # Humidity statistics
-        exprs.append(humidity_col_expr.rolling_mean(window_size=3).alias("humidity_ma_3"))
-        exprs.append(humidity_col_expr.rolling_mean(window_size=7).alias("humidity_ma_7"))
-        exprs.append(humidity_col_expr.rolling_min(window_size=7).alias("humidity_min_7"))
-        exprs.append(humidity_col_expr.rolling_max(window_size=7).alias("humidity_max_7"))
+        exprs.append(
+            humidity_col_expr.rolling_mean(window_size=3).alias("humidity_ma_3")
+        )
+        exprs.append(
+            humidity_col_expr.rolling_mean(window_size=7).alias("humidity_ma_7")
+        )
+        exprs.append(
+            humidity_col_expr.rolling_min(window_size=7).alias("humidity_min_7")
+        )
+        exprs.append(
+            humidity_col_expr.rolling_max(window_size=7).alias("humidity_max_7")
+        )
 
     # Combined weather indices
-    if temperature_col and precipitation_col and temperature_col in features.columns and precipitation_col in features.columns:
+    if (
+        temperature_col
+        and precipitation_col
+        and temperature_col in features.columns
+        and precipitation_col in features.columns
+    ):
         temp_col = pl.col(temperature_col)
         precip_col = pl.col(precipitation_col)
-        
+
         # Simple drought index (high temp, low precip)
         temp_mean = features[temperature_col].mean()
         temp_std = features[temperature_col].std()
         precip_mean = features[precipitation_col].mean()
         precip_std = features[precipitation_col].std()
-        
+
         exprs.append(
-            ((temp_col - temp_mean) / temp_std - (precip_col - precip_mean) / precip_std)
-            .alias("drought_index")
+            (
+                (temp_col - temp_mean) / temp_std
+                - (precip_col - precip_mean) / precip_std
+            ).alias("drought_index")
         )
 
     if exprs:
@@ -433,7 +453,9 @@ def create_satellite_quality_features(df: Frame) -> Frame:
     # Change magnitude
     exprs.append(sat_col.diff().abs().alias("satellite_change_abs"))
     exprs.append(
-        sat_col.diff().abs().rolling_mean(window_size=3)
+        sat_col.diff()
+        .abs()
+        .rolling_mean(window_size=3)
         .alias("satellite_change_abs_ma3")
     )
 
@@ -471,13 +493,14 @@ def select_features(
     """
     if isinstance(df, pl.LazyFrame):
         df = df.collect()
-    
+
     if target_col not in df.columns:
         raise ValueError(f"Target column '{target_col}' not found")
 
     # Get numeric columns (exclude target)
     numeric_cols = [
-        col for col in df.columns 
+        col
+        for col in df.columns
         if col != target_col and df[col].dtype in [pl.Int64, pl.Float64]
     ]
 
@@ -488,19 +511,18 @@ def select_features(
     # Calculate correlations with target using Polars
     correlations = {}
     target_series = df[target_col]
-    
+
     for col in numeric_cols:
         # Calculate correlation
-        corr = df.select([
-            pl.corr(col, target_col).alias("corr")
-        ])["corr"][0]
-        
+        corr = df.select([pl.corr(col, target_col).alias("corr")])["corr"][0]
+
         if corr is not None:
             correlations[col] = abs(corr)
 
     # Filter by correlation threshold and sort
     significant_features = [
-        col for col, corr in sorted(correlations.items(), key=lambda x: x[1], reverse=True)
+        col
+        for col, corr in sorted(correlations.items(), key=lambda x: x[1], reverse=True)
         if corr >= correlation_threshold
     ]
 
@@ -531,21 +553,20 @@ def create_interaction_features(
         features = df.collect()
     else:
         features = df.clone()
-    
+
     exprs = []
 
     for feat1, feat2 in feature_pairs:
         if feat1 in features.columns and feat2 in features.columns:
             feat1_col = pl.col(feat1)
             feat2_col = pl.col(feat2)
-            
+
             # Multiplicative interaction
             exprs.append((feat1_col * feat2_col).alias(f"{feat1}_x_{feat2}"))
 
             # Ratio (avoid division by zero)
             exprs.append(
-                (feat1_col / feat2_col.replace(0, None))
-                .alias(f"{feat1}_div_{feat2}")
+                (feat1_col / feat2_col.replace(0, None)).alias(f"{feat1}_div_{feat2}")
             )
 
             # Difference

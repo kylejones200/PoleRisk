@@ -246,6 +246,7 @@ class SoilConditionAnalyzer:
         if use_network_analysis and len(moisture_values) >= MIN_SAMPLES_FOR_NETWORK:
             try:
                 from .ts2net_integration import TS2NetAnalyzer, NetworkMethod
+
                 # pandas import only for adapter boundary (ts2net expects pandas)
                 import pandas as pd
 
@@ -311,6 +312,7 @@ class SoilConditionAnalyzer:
                     AnomalyDetectionMethod,
                     EnsembleAnomalyDetector,
                 )
+
                 # pandas import only for adapter boundary (anomaly-detection-toolkit expects pandas)
                 import pandas as pd
 

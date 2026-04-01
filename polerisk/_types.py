@@ -12,4 +12,3 @@ Frame = pl.DataFrame
 LFrame = pl.LazyFrame
 
 __all__ = ["Frame", "LFrame"]
-

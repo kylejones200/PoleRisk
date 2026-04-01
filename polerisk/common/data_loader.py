@@ -112,12 +112,16 @@ class DataLoader:
                         # Polars should have already parsed dates, but ensure Date type
                         # Try multiple date formats
                         lf = lf.with_columns(
-                            pl.col(col).str.strptime(pl.Date, "%Y-%m-%d", strict=False).alias(col)
+                            pl.col(col)
+                            .str.strptime(pl.Date, "%Y-%m-%d", strict=False)
+                            .alias(col)
                         )
 
             # Data type specific validation - will happen on materialization
             # For now, just log that validation will happen on collect
-            logger.info(f"Successfully loaded {data_type} data from {filepath} as LazyFrame")
+            logger.info(
+                f"Successfully loaded {data_type} data from {filepath} as LazyFrame"
+            )
             return lf
 
         except Exception as e:
@@ -171,13 +175,18 @@ class DataLoader:
                 install_date = row.get("install_date", DEFAULT_INSTALL_DATE)
                 if install_date is not None:
                     # Convert Polars date to Python date
-                    if hasattr(install_date, 'date'):
+                    if hasattr(install_date, "date"):
                         install_date = install_date.date()
                     elif isinstance(install_date, str):
                         from datetime import datetime as dt
+
                         install_date = dt.strptime(install_date, "%Y-%m-%d").date()
                 else:
-                    install_date = DEFAULT_INSTALL_DATE.date() if hasattr(DEFAULT_INSTALL_DATE, 'date') else DEFAULT_INSTALL_DATE
+                    install_date = (
+                        DEFAULT_INSTALL_DATE.date()
+                        if hasattr(DEFAULT_INSTALL_DATE, "date")
+                        else DEFAULT_INSTALL_DATE
+                    )
 
                 pole = PoleInfo(
                     pole_id=str(row.get("pole_id", "")),
@@ -248,10 +257,11 @@ class DataLoader:
                 # Handle date conversion
                 sample_date = row.get("sample_date")
                 if sample_date is not None:
-                    if hasattr(sample_date, 'date'):
+                    if hasattr(sample_date, "date"):
                         sample_date = sample_date.date()
                     elif isinstance(sample_date, str):
                         from datetime import datetime as dt
+
                         sample_date = dt.strptime(sample_date, "%Y-%m-%d").date()
 
                 sample = SoilSample(
@@ -259,11 +269,7 @@ class DataLoader:
                     sample_date=sample_date,
                     depth_inches=depth_inches,
                     moisture_content=float(row.get("moisture_content", 0.0)),
-                    ph=(
-                        float(row.get("ph"))
-                        if row.get("ph") is not None
-                        else None
-                    ),
+                    ph=(float(row.get("ph")) if row.get("ph") is not None else None),
                     bulk_density=(
                         float(row.get("bulk_density"))
                         if row.get("bulk_density") is not None
@@ -414,7 +420,7 @@ class DataLoader:
             DataValidationError: If validation fails
         """
         schema = lf.schema
-        
+
         if data_type == "poles":
             # Validate pole data schema
             if "latitude" not in schema:
@@ -425,7 +431,9 @@ class DataLoader:
         elif data_type == "soil":
             # Validate soil data schema
             if "moisture_content" not in schema:
-                raise DataValidationError(f"Missing 'moisture_content' column in {filepath}")
+                raise DataValidationError(
+                    f"Missing 'moisture_content' column in {filepath}"
+                )
 
         # Note: Full value validation (ranges, etc.) should happen after .collect()
         # when we have the actual data

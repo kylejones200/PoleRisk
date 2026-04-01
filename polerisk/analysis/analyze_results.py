@@ -42,12 +42,16 @@ def load_results(filepath: Path) -> Frame:
     )
 
     # Convert date to datetime and sort
-    df = df.with_columns(
-        pl.col("date")
-        .cast(pl.Utf8)
-        .str.strptime(pl.Datetime, "%Y%m%d", strict=False)
-        .alias("date")
-    ).sort("date").collect()
+    df = (
+        df.with_columns(
+            pl.col("date")
+            .cast(pl.Utf8)
+            .str.strptime(pl.Datetime, "%Y%m%d", strict=False)
+            .alias("date")
+        )
+        .sort("date")
+        .collect()
+    )
 
     return df
 
@@ -68,7 +72,9 @@ def plot_results(df: Frame, output_file: Optional[Path] = None):
     plt.plot(df_pd["date"], df_pd["in_situ"], "b-", label="In-situ", marker="o")
 
     # Plot satellite data
-    plt.plot(df_pd["date"], df_pd["satellite"], "r--", label="Satellite (LPRM)", marker="x")
+    plt.plot(
+        df_pd["date"], df_pd["satellite"], "r--", label="Satellite (LPRM)", marker="x"
+    )
 
     # Add labels and title
     plt.title("Comparison of In-situ and Satellite Soil Moisture")
@@ -101,7 +107,7 @@ def calculate_statistics(df: Frame):
     logger.debug(f"Total number of days: {df.height}")
     logger.debug(f"Days with in-situ data: {df['in_situ'].count()}")
     logger.debug(f"Days with satellite data: {df['satellite'].count()}")
-    
+
     # Days with both measurements using Polars
     valid_data = df.filter(
         pl.col("in_situ").is_not_null() & pl.col("satellite").is_not_null()

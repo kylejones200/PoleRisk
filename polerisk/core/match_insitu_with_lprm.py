@@ -92,22 +92,24 @@ def _convert_to_local_time(data: Frame) -> Tuple[List[str], List[str], List[floa
             - local_sm: List of soil moisture values corresponding to the local times
     """
     local_dates, local_times, local_sm = [], [], []
-    
+
     # Filter valid rows using Polars
     valid_data = data.filter(pl.col("sm").is_not_null())
-    
+
     if valid_data.height == 0:
         return [], [], []
-    
+
     # Get longitude from first row (assumed constant)
     lon = valid_data["lon"][0]
-    
+
     # Iterate over rows to convert times
     for row in valid_data.iter_rows(named=True):
-        utc_date = str(row["utc_date"]).replace("-", "")  # Convert YYYY-MM-DD to YYYYMMDD
+        utc_date = str(row["utc_date"]).replace(
+            "-", ""
+        )  # Convert YYYY-MM-DD to YYYYMMDD
         utc_time = str(row["utc_time"])
         sm = float(row["sm"])
-        
+
         local_date, local_time = utc2local(lon, utc_date, utc_time)
         local_dates.append(local_date)
         local_times.append(local_time)
@@ -185,7 +187,9 @@ def _log_processing_summary(
             logging.info(f"  {date}")
 
 
-def match_insitu_with_lprm(in_situ_path: Path) -> Tuple[np.ndarray, np.ndarray, List[str]]:
+def match_insitu_with_lprm(
+    in_situ_path: Path,
+) -> Tuple[np.ndarray, np.ndarray, List[str]]:
     """
     Match in-situ soil moisture measurements with satellite data.
 

@@ -20,11 +20,11 @@ def temp_dir():
 def sample_insitu_data():
     """Create sample in-situ soil moisture data for testing."""
     np.random.seed(42)  # For reproducible tests
-    
+
     # Create date range
     start_date = datetime(2020, 1, 1)
     dates = [start_date + timedelta(days=i) for i in range(31)]
-    
+
     data = pl.DataFrame(
         {
             "datetime": dates,
@@ -44,7 +44,7 @@ def sample_insitu_data():
 def sample_satellite_data():
     """Create sample satellite soil moisture data for testing."""
     np.random.seed(43)  # Different seed for satellite data
-    
+
     # Create date range
     start_date = datetime(2020, 1, 1)
     dates = [start_date + timedelta(days=i) for i in range(31)]
@@ -52,17 +52,14 @@ def sample_satellite_data():
     # Create satellite data with some correlation to in-situ but with bias
     satellite_values = np.random.uniform(0.05, 0.35, 31)
 
-    return pl.DataFrame({
-        "date": dates,
-        "soil_moisture": satellite_values
-    })
+    return pl.DataFrame({"date": dates, "soil_moisture": satellite_values})
 
 
 @pytest.fixture
 def sample_matched_data():
     """Create sample matched in-situ and satellite data for testing."""
     np.random.seed(42)
-    
+
     # Create date range
     start_date = datetime(2020, 1, 1)
     dates = [start_date + timedelta(days=i) for i in range(31)]
@@ -234,7 +231,7 @@ def performance_data():
     while current <= end_date:
         dates.append(current)
         current += timedelta(hours=1)
-    
+
     np.random.seed(46)
 
     # This creates a large dataset (~44,000 records)

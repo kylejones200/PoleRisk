@@ -149,7 +149,7 @@ class PoleFailurePredictionModel:
             features = df.collect()
         else:
             features = df.clone()
-        
+
         exprs = []
 
         # Pole characteristics - one-hot encode using Polars
@@ -158,41 +158,46 @@ class PoleFailurePredictionModel:
             pole_types = features["pole_type"].unique().to_list()
             for pt in pole_types:
                 exprs.append(
-                    (pl.col("pole_type") == pt).cast(pl.Int64)
-                    .alias(f"pole_type_{pt}")
+                    (pl.col("pole_type") == pt).cast(pl.Int64).alias(f"pole_type_{pt}")
                 )
 
         # Age-related features using Polars cut/binning
         if "age_years" in features.columns:
             exprs.append(
-                pl.when(pl.col("age_years") <= 10).then(pl.lit("new"))
-                .when(pl.col("age_years") <= 20).then(pl.lit("young"))
-                .when(pl.col("age_years") <= 30).then(pl.lit("mature"))
-                .when(pl.col("age_years") <= 50).then(pl.lit("old"))
+                pl.when(pl.col("age_years") <= 10)
+                .then(pl.lit("new"))
+                .when(pl.col("age_years") <= 20)
+                .then(pl.lit("young"))
+                .when(pl.col("age_years") <= 30)
+                .then(pl.lit("mature"))
+                .when(pl.col("age_years") <= 50)
+                .then(pl.lit("old"))
                 .otherwise(pl.lit("ancient"))
                 .alias("age_category")
             )
-            
+
             # One-hot encode age categories
             age_cats = ["new", "young", "mature", "old", "ancient"]
             for cat in age_cats:
                 exprs.append(
-                    (pl.col("age_category") == cat).cast(pl.Int64)
-                    .alias(f"age_{cat}")
+                    (pl.col("age_category") == cat).cast(pl.Int64).alias(f"age_{cat}")
                 )
 
         # Health score features
         if "overall_health_score" in features.columns:
             exprs.append(
-                (pl.col("overall_health_score") < 30).cast(pl.Int64)
+                (pl.col("overall_health_score") < 30)
+                .cast(pl.Int64)
                 .alias("health_critical")
             )
             exprs.append(
-                (pl.col("overall_health_score") < 50).cast(pl.Int64)
+                (pl.col("overall_health_score") < 50)
+                .cast(pl.Int64)
                 .alias("health_poor")
             )
             exprs.append(
-                (pl.col("overall_health_score") < 70).cast(pl.Int64)
+                (pl.col("overall_health_score") < 70)
+                .cast(pl.Int64)
                 .alias("health_fair")
             )
 
@@ -207,16 +212,19 @@ class PoleFailurePredictionModel:
 
         if available_risk_cols:
             exprs.append(
-                pl.sum([pl.col(col) for col in available_risk_cols])
-                .alias("total_risk_score")
+                pl.sum([pl.col(col) for col in available_risk_cols]).alias(
+                    "total_risk_score"
+                )
             )
             exprs.append(
-                pl.max_horizontal([pl.col(col) for col in available_risk_cols])
-                .alias("max_risk_factor")
+                pl.max_horizontal([pl.col(col) for col in available_risk_cols]).alias(
+                    "max_risk_factor"
+                )
             )
             exprs.append(
-                pl.sum([(pl.col(col) > 0.5).cast(pl.Int64) for col in available_risk_cols])
-                .alias("risk_factor_count")
+                pl.sum(
+                    [(pl.col(col) > 0.5).cast(pl.Int64) for col in available_risk_cols]
+                ).alias("risk_factor_count")
             )
 
         # Environmental factors - one-hot encode voltage class
@@ -224,7 +232,8 @@ class PoleFailurePredictionModel:
             voltage_classes = features["voltage_class"].unique().to_list()
             for vc in voltage_classes:
                 exprs.append(
-                    (pl.col("voltage_class") == vc).cast(pl.Int64)
+                    (pl.col("voltage_class") == vc)
+                    .cast(pl.Int64)
                     .alias(f"voltage_{vc}")
                 )
 
@@ -233,7 +242,8 @@ class PoleFailurePredictionModel:
             priorities = features["maintenance_priority"].unique().to_list()
             for pri in priorities:
                 exprs.append(
-                    (pl.col("maintenance_priority") == pri).cast(pl.Int64)
+                    (pl.col("maintenance_priority") == pri)
+                    .cast(pl.Int64)
                     .alias(f"priority_{pri}")
                 )
 
@@ -243,8 +253,9 @@ class PoleFailurePredictionModel:
             and "overall_health_score" in features.columns
         ):
             exprs.append(
-                (pl.col("age_years") * (100 - pl.col("overall_health_score")))
-                .alias("age_health_interaction")
+                (pl.col("age_years") * (100 - pl.col("overall_health_score"))).alias(
+                    "age_health_interaction"
+                )
             )
 
         if exprs:
@@ -267,10 +278,10 @@ class PoleFailurePredictionModel:
         """
         if isinstance(df, pl.LazyFrame):
             df = df.collect()
-        
+
         # Build failure condition using Polars expressions
         conditions = []
-        
+
         if "overall_health_score" in df.columns:
             conditions.append(pl.col("overall_health_score") < failure_threshold)
 
@@ -287,15 +298,16 @@ class PoleFailurePredictionModel:
             failure_expr = conditions[0]
             for condition in conditions[1:]:
                 failure_expr = failure_expr | condition
-            return df.with_columns(
-                failure_expr.cast(pl.Int64).alias("failure_label")
-            )["failure_label"]
+            return df.with_columns(failure_expr.cast(pl.Int64).alias("failure_label"))[
+                "failure_label"
+            ]
         else:
             # Default: use health score threshold
             if "overall_health_score" in df.columns:
                 return df.with_columns(
                     (pl.col("overall_health_score") < failure_threshold)
-                    .cast(pl.Int64).alias("failure_label")
+                    .cast(pl.Int64)
+                    .alias("failure_label")
                 )["failure_label"]
             else:
                 # No health score, return all zeros
@@ -324,8 +336,7 @@ class PoleFailurePredictionModel:
                 X = X.collect()
             # Select numeric columns only
             numeric_cols = [
-                col for col in X.columns 
-                if X[col].dtype in [pl.Int64, pl.Float64]
+                col for col in X.columns if X[col].dtype in [pl.Int64, pl.Float64]
             ]
             self.feature_names = numeric_cols
             X = X.select(numeric_cols).to_numpy()
@@ -406,9 +417,7 @@ class PoleFailurePredictionModel:
 
         return metrics
 
-    def predict_failure_probability(
-        self, X: Union[Frame, np.ndarray]
-    ) -> np.ndarray:
+    def predict_failure_probability(self, X: Union[Frame, np.ndarray]) -> np.ndarray:
         """
         Predict failure probability for poles.
 
@@ -437,8 +446,7 @@ class PoleFailurePredictionModel:
             else:
                 # Select numeric columns
                 numeric_cols = [
-                    col for col in X.columns 
-                    if X[col].dtype in [pl.Int64, pl.Float64]
+                    col for col in X.columns if X[col].dtype in [pl.Int64, pl.Float64]
                 ]
                 X = X.select(numeric_cols).to_numpy()
 
@@ -503,21 +511,18 @@ class PoleHealthScorePredictor:
         else:
             raise ValueError(f"Unknown model type: {model_type}")
 
-    def fit(
-        self, X: Union[Frame, np.ndarray], y: Union[pl.Series, np.ndarray]
-    ) -> Dict:
+    def fit(self, X: Union[Frame, np.ndarray], y: Union[pl.Series, np.ndarray]) -> Dict:
         """Train the health score prediction model."""
         # Convert Polars to NumPy at the boundary
         if isinstance(X, (pl.DataFrame, pl.LazyFrame)):
             if isinstance(X, pl.LazyFrame):
                 X = X.collect()
             numeric_cols = [
-                col for col in X.columns 
-                if X[col].dtype in [pl.Int64, pl.Float64]
+                col for col in X.columns if X[col].dtype in [pl.Int64, pl.Float64]
             ]
             self.feature_names = numeric_cols
             X = X.select(numeric_cols).to_numpy()
-        
+
         if isinstance(y, pl.Series):
             y = y.to_numpy().flatten()
 
@@ -555,8 +560,7 @@ class PoleHealthScorePredictor:
                 X = X.select(available_features).to_numpy()
             else:
                 numeric_cols = [
-                    col for col in X.columns 
-                    if X[col].dtype in [pl.Int64, pl.Float64]
+                    col for col in X.columns if X[col].dtype in [pl.Int64, pl.Float64]
                 ]
                 X = X.select(numeric_cols).to_numpy()
         elif isinstance(X, pd.DataFrame):
@@ -604,8 +608,7 @@ class AnomalyDetector:
             if isinstance(X, pl.LazyFrame):
                 X = X.collect()
             numeric_cols = [
-                col for col in X.columns 
-                if X[col].dtype in [pl.Int64, pl.Float64]
+                col for col in X.columns if X[col].dtype in [pl.Int64, pl.Float64]
             ]
             X = X.select(numeric_cols).to_numpy()
         elif isinstance(X, pd.DataFrame):
@@ -644,8 +647,7 @@ class AnomalyDetector:
             if isinstance(X, pl.LazyFrame):
                 X = X.collect()
             numeric_cols = [
-                col for col in X.columns 
-                if X[col].dtype in [pl.Int64, pl.Float64]
+                col for col in X.columns if X[col].dtype in [pl.Int64, pl.Float64]
             ]
             X = X.select(numeric_cols).to_numpy()
         elif isinstance(X, pd.DataFrame):
