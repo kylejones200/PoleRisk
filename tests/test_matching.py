@@ -1,5 +1,5 @@
 import numpy as np
-import pandas as pd
+import polars as pl
 import pytest
 from pathlib import Path
 
@@ -18,12 +18,12 @@ def test_get_morning_measurements_basic():
 
 def test_convert_to_local_time_filters_invalid_and_uses_utc2local(monkeypatch):
     # Build DataFrame similar to _read_insitu_data output
-    df = pd.DataFrame(
+    df = pl.DataFrame(
         {
             "utc_date": ["20200101", "20200101", "20200102"],
             "utc_time": ["12:00", "01:00", "23:30"],
-            "lat": [40.0, np.nan, 41.0],
-            "lon": [-105.0, -105.0, np.nan],
+            "lat": [40.0, None, 41.0],
+            "lon": [-105.0, -105.0, None],
             "sm": [0.2, 0.3, 0.4],
         }
     )
@@ -39,7 +39,7 @@ def test_convert_to_local_time_filters_invalid_and_uses_utc2local(monkeypatch):
 
     monkeypatch.setattr(matching, "utc2local", fake_utc2local)
 
-    local_dates, local_times, local_sm = matching._convert_to_local_time(df)
+    local_dates, local_times, local_sm, _ = matching._convert_to_local_time(df)
 
     # second and third rows filtered due to NaNs; only first row remains
     assert local_dates == ["20200101"]
