@@ -10,6 +10,7 @@ method now returns pl.LazyFrame instead of pd.DataFrame.
 """
 
 import logging
+import pandas as pd
 import polars as pl
 import numpy as np
 from pathlib import Path
