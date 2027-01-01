@@ -1,9 +1,0 @@
-include README.md
-include LICENSE
-include pyproject.toml
-recursive-include polerisk *.py
-recursive-include tests *.py
-
-
-
-

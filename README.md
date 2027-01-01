@@ -1,274 +1,109 @@
 # polerisk
 
-Predictive utility pole failure analysis and maintenance optimization platform
+Wood pole failure risk from structural mechanics, inspections and wind climate.
 
-## What You Get
-
-`polerisk` provides comprehensive tools for analyzing utility pole health, predicting failures, and optimizing maintenance schedules. Built for utility companies, infrastructure managers, and risk analysts who need data-driven insights for pole management.
-
-### Key Capabilities
-
-Risk Assessment
-- Analyze pole condition and failure probability
-- Multi-factor risk scoring (age, material, weather exposure, load)
-- Historical failure pattern analysis
-- Predictive maintenance scheduling
-
-Data-Driven Insights
-- Statistical analysis of pole populations
-- Geospatial visualization of risk hotspots
-- Time series analysis for degradation patterns
-- Cost-benefit analysis for maintenance prioritization
-
-Machine Learning Models
-- Failure prediction models
-- **Comprehensive anomaly detection** using [anomaly-detection-toolkit](https://github.com/kylejones200/anomaly-detection-toolkit)
-  - Statistical methods (Z-score, IQR, seasonal baseline)
-  - ML methods (Isolation Forest, LOF, Robust Covariance)
-  - Wavelet-based time series analysis
-  - Deep learning methods (LSTM, PyTorch autoencoders)
-  - Ensemble detection for robust results
-- Risk clustering and pattern recognition
-- Custom model training on your data
-
-Reporting & Visualization
-- Interactive dashboards
-- Exportable reports (PDF, CSV, HTML)
-- Map-based visualizations
-- Custom analytics for your KPIs
-
-## Installation
+`polerisk` estimates the chance that wind breaks each wood pole in a fleet, updates that estimate with what inspectors find, and decides which poles to inspect, treat, reinforce or replace within a budget. Every number can be traced back to its inputs.
 
 ```bash
-uv pip install polerisk
+pip install polerisk
 ```
 
-Or if you're using uv for project management:
-
-```bash
-uv sync
-```
-
-The package includes the following dependencies:
-- **ts2net**: Time series to network conversion for pattern analysis
-- **anomaly-detection-toolkit**: Comprehensive anomaly detection methods
-
-### Optional Packages
-
-Install additional capabilities based on your needs:
-
-```bash
-# For enhanced performance (Numba JIT compilation)
-uv pip install polerisk[performance]
-
-# For machine learning features (TensorFlow, PyTorch)
-uv pip install polerisk[ml]
-
-# For deep learning anomaly detection
-uv pip install anomaly-detection-toolkit[deep]
-
-# For web dashboard
-uv pip install polerisk[web]
-
-# For cloud deployment
-uv pip install polerisk[cloud]
-
-# Install everything
-uv pip install polerisk[all]
-```
-
-Or with uv project management:
-
-```bash
-# Install with optional dependencies
-uv sync --extra performance
-uv sync --extra ml
-uv sync --extra web
-uv sync --extra cloud
-uv sync --extra all
-```
-
-## Quick Start
+## Use it
 
 ```python
-import polerisk
+import polerisk as pr
 
-# Load your pole data
-poles = polerisk.load_data('pole_inventory.csv')
+poles = pr.load_poles("poles.csv", as_of_year=2026)
+wind = pr.WindHazard.from_return_periods({10: 76, 50: 90, 100: 96})  # mph at your site
 
-# Assess risk for all poles
-risk_assessment = polerisk.assess_risk(poles)
+fleet = pr.assess(poles, wind, inspections="inspections.csv")
 
-# Get high-risk poles
-high_risk = risk_assessment[risk_assessment['risk_score'] > 0.7]
-
-# Generate maintenance schedule
-schedule = polerisk.optimize_maintenance(
-    high_risk,
-    budget=100000,
-    time_horizon='1year'
+costs = pr.Costs(
+    inspect={"visual": 20, "resistograph": 120, "sonic": 400},
+    treat=90,
+    reinforce=900,
+    replace=4500,
 )
+plan = fleet.plan(budget=25_000, costs=costs)
 
-# Export results
-schedule.to_csv('maintenance_plan.csv')
-polerisk.generate_report(schedule, output='report.html')
+plan.table                                    # one action per pole, best value first
+print(fleet.explain("P0042", costs))          # the full case for one pole
 ```
 
-## Core Features
+`examples/quickstart.py` runs this on a made up fleet of 400 poles.
 
-### Risk Analysis
+## How it works
+
+**Strength.** ANSI O5.1 class, species and length give the original groundline bending strength. Shell rot and heart rot reduce it through the section modulus.
+
+**Load.** Wind on the pole, conductors, communication cables and equipment gives the bending moment, using ASCE 7 exposure and the site's own wind climate.
+
+**Decay.** Each pole starts to decay at an unknown age and then loses strength at an unknown rate. The starting point is a published inspection study. Inspections sharpen it, and so does the fact that the pole is still standing.
+
+**Decisions.** For every pole the planner compares doing nothing, inspecting now, inspecting in a later year, treating, reinforcing and replacing. It values an inspection by simulating what each tool would report and what you would then do. It picks the best tool for each pole and states how far the whole plan can be from the true optimum.
+
+## Calibrate it before you rely on it
+
+The defaults come from published studies, not from your poles. Treat the first run as a ranking and a hypothesis. Then test it.
+
 ```python
-# Calculate failure probability
-risk_scores = polerisk.calculate_risk(
-    poles,
-    factors=['age', 'material', 'weather_exposure', 'load'],
-    weights='auto'  # or specify custom weights
-)
+fleet = pr.assess(poles_2016, wind, inspections=inspections_to_2016)
+fleet = pr.assess(poles_2016, wind, inspections=inspections_to_2016, decay=pr.fit_decay(fleet))
 
-# Identify critical infrastructure
-critical = polerisk.identify_critical_poles(
-    poles,
-    criteria=['customer_impact', 'replacement_cost', 'failure_risk']
-)
+check = pr.calibrate(fleet.table.pof_10yr, failed_2016_to_2026)
+check.ratio, check.ratio_low, check.ratio_high   # observed over expected failures
 ```
 
-### Predictive Modeling
+`fit_decay` allows for the poles that fell before anyone could inspect them. Skipping that step leaves predictions far too low. In `validation/recovery.py` a simulated fleet decays 1.5 times as fast as the published average. Observed failures run 3.09 times the default prediction. After fitting to 4,000 inspections they run 1.02 times.
+
+### Use your own inspection audit
+
+The bundled inspection error rates are assumptions. Replace them, or add a tool, with results from your own re-inspections.
+
 ```python
-# Train a failure prediction model
-model = polerisk.train_model(
-    historical_data,
-    target='failure_within_year',
-    model_type='random_forest'
-)
-
-# Predict failures
-predictions = model.predict(current_poles)
-
-# Evaluate model performance
-metrics = model.evaluate(test_data)
-# Accuracy available in metrics dictionary
-accuracy = metrics['accuracy']
+audit = {"resistograph": pr.InspectionMethod(sd=0.09, miss=0.02)}
+fleet = pr.assess(poles, wind, inspections="inspections.csv", methods=audit)
 ```
 
-### Geospatial Analysis
-```python
-# Create risk heat map
-risk_map = polerisk.create_risk_map(
-    poles,
-    base_map='openstreetmap',
-    cluster_radius=5  # km
-)
+`sd` is the standard error of the remaining strength fraction. `miss` is the chance that the crew overlooks some or all of the decay.
 
-# Export interactive map
-risk_map.save('pole_risk_map.html')
+## Input columns
 
-# Find poles in high-risk zones
-zones = polerisk.identify_risk_zones(poles, threshold=0.8)
-```
+Required pole columns are `pole_id`, `length_ft`, `pole_class`, `species`, `install_year`, `span_ft`, `conductor_count` and `conductor_diameter_in`.
 
-### Maintenance Optimization
-```python
-# Optimize maintenance schedule
-optimal_plan = polerisk.optimize_maintenance(
-    poles,
-    budget=500000,
-    constraints={
-        'max_poles_per_month': 100,
-        'min_risk_threshold': 0.6,
-        'region_balance': True
-    }
-)
+| Optional column | Meaning |
+|---|---|
+| `consequence_usd` | Cost of a failure beyond replacing the pole. Needed for planning |
+| `load_year` | Year the present attachments went on. Matters for joint use |
+| `severity` | Speed of decay at this site relative to average. Soil moisture and climate zone enter here |
+| `original_circumference_in` | Measured groundline size, used in place of the ANSI minimum |
+| `top_circumference_in` | With the groundline size, stands in for `pole_class` |
+| `fiber_strength_psi`, `fiber_strength_cov` | Together stand in for `species`, for timbers outside ANSI O5.1 |
+| `comm_diameter_in`, `comm_height_ft` | Communication cable bundle |
+| `equipment_area_ft2`, `equipment_height_ft` | Transformers and similar |
+| `static_moment_ftlb` | Steady moment from angles or offset equipment |
+| `nesc_district`, `nesc_grade` | Turns on the NESC Rule 250B check |
+| `wind_zone`, `exposure` | Site wind, when it varies across the fleet |
 
-# Calculate ROI
-roi = polerisk.calculate_roi(
-    optimal_plan,
-    avoided_failures=estimated_failures,
-    failure_cost=avg_failure_cost
-)
-```
+Inspections need `pole_id`, `year`, `method` and either `strength_remaining`, `measured_circumference_in` or `shell_in`. Missing or impossible values are never filled in. `load_poles` lists every problem it finds.
 
-## Data Requirements
+Tables can be CSV, Parquet, pandas, Arrow, Polars or Spark.
 
-`polerisk` works with standard pole inventory data:
+## Limits
 
-Minimum Required Fields:
-- Pole ID
-- Location (latitude/longitude or address)
-- Installation date or age
-- Material type
+It covers groundline bending under wind. It does not cover ice combined with wind in the failure probability, guyed poles, foundation rotation, vehicle strikes, fire or damage above ground. Steel, concrete and composite poles are out of scope.
 
-Recommended Fields for Better Analysis:
-- Inspection history
-- Maintenance records
-- Load data
-- Weather exposure
-- Soil conditions
-- Previous failures
+It has not been checked against observed failures from a real utility. [docs/validation.md](docs/validation.md) sets out what has been checked and what has not. [docs/benchmark_cnaim.md](docs/benchmark_cnaim.md) compares it with Great Britain's CNAIM standard.
 
-Supported Data Formats:
-- CSV, Excel
-- JSON, GeoJSON
-- Shapefiles
-- SQL databases
-- REST APIs
+The NESC check is a screening aid and does not replace a loading analysis by a licensed engineer.
 
-## Use Cases
-
-### Utility Companies
-- Reduce unexpected outages by 40-60%
-- Optimize maintenance budgets
-- Prioritize inspections based on risk
-- Comply with regulatory requirements
-
-### Infrastructure Managers
-- Long-term asset planning
-- Capital expenditure optimization
-- Risk-based decision making
-- Performance benchmarking
-
-### Risk Analysts
-- Portfolio-level risk assessment
-- Scenario analysis and modeling
-- Cost-benefit analysis
-- Regulatory reporting
-
-## Performance
-
-- Analyze 100,000+ poles in seconds
-- Real-time risk scoring
-- Parallel processing for large datasets
-- Cloud-scalable architecture
-
-## Support
-
-- Documentation: [polerisk.readthedocs.io](https://polerisk.readthedocs.io/)
-- Issues: [github.com/kylejones200/polerisk/issues](https://github.com/kylejones200/polerisk/issues)
-- Discussions: [github.com/kylejones200/polerisk/discussions](https://github.com/kylejones200/polerisk/discussions)
-- Contact: kyletjones@gmail.com
-
-## Requirements
-
-- Python 3.12 or higher
-- Standard data science libraries (automatically installed)
-
-## License
-
-MIT License - Free for commercial and personal use.
-
----
-
-Ready to optimize your pole maintenance?
+## Development
 
 ```bash
-uv pip install polerisk
+pip install ".[dev]"    # needs a Rust toolchain
+pytest
 ```
 
-Or clone the repository and use uv:
+The calculation exists twice. `rust/` is the fast version and `engine.py` is the reference. The tests require them to agree.
 
-```bash
-git clone https://github.com/kylejones200/polerisk.git
-cd polerisk
-uv sync
-```
-
-[Get Started](https://polerisk.readthedocs.io/quickstart) | [View Examples](https://github.com/kylejones200/polerisk/tree/main/examples) | [API Reference](https://polerisk.readthedocs.io/api)
+MIT license.

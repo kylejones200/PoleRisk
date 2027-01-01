@@ -1,0 +1,190 @@
+{
+ "poles": 100000,
+ "band": {
+  "High": {
+   "polerisk": 0.0007156285058819833,
+   "ofgem": 0.025609365102658863,
+   "shipped": 0.025609365102658863
+  },
+  "No Significant Decay/Deterioration": {
+   "polerisk": 0.00014768566140021887,
+   "ofgem": 0.011404721959030745,
+   "shipped": 0.0010612197480541104
+  },
+  "None": {
+   "polerisk": 0.00010893258979493623,
+   "ofgem": 0.008782327302152051,
+   "shipped": 0.0005401878802383525
+  },
+  "Very High": {
+   "polerisk": 0.00252668073617471,
+   "ofgem": 0.0568284300890991,
+   "shipped": 0.0568284300890991
+  }
+ },
+ "distinct_cnaim_values": 26,
+ "shipped_ratio_low_bands_age60plus": 12.611959284429194,
+ "ageing": [
+  {
+   "strength": 1.0,
+   "age": 1,
+   "polerisk_1yr": 6.464609600681713e-06,
+   "polerisk_10yr": 6.563534859503182e-05,
+   "ofgem_1yr": 0.00812262844912,
+   "package_1yr": 0.0004896168157990624
+  },
+  {
+   "strength": 1.0,
+   "age": 25,
+   "polerisk_1yr": 1.69302407440831e-05,
+   "polerisk_10yr": 0.0002817011817283348,
+   "ofgem_1yr": 0.00812262844912,
+   "package_1yr": 0.0004896168157990624
+  },
+  {
+   "strength": 1.0,
+   "age": 60,
+   "polerisk_1yr": 0.00012999330210940202,
+   "polerisk_10yr": 0.0012703086220935069,
+   "ofgem_1yr": 0.01010466163005872,
+   "package_1yr": 0.0006267900667410128
+  },
+  {
+   "strength": 0.9,
+   "age": 1,
+   "polerisk_1yr": 6.508867425727305e-06,
+   "polerisk_10yr": 6.649813854367947e-05,
+   "ofgem_1yr": 0.00812262844912,
+   "package_1yr": 0.0004896168157990624
+  },
+  {
+   "strength": 0.9,
+   "age": 25,
+   "polerisk_1yr": 2.2886738227011738e-05,
+   "polerisk_10yr": 0.0006143953761502372,
+   "ofgem_1yr": 0.00812262844912,
+   "package_1yr": 0.0004896168157990624
+  },
+  {
+   "strength": 0.9,
+   "age": 60,
+   "polerisk_1yr": 0.00017770469703908676,
+   "polerisk_10yr": 0.0024134127715426945,
+   "ofgem_1yr": 0.01723227312230218,
+   "package_1yr": 0.001794809439390822
+  },
+  {
+   "strength": 0.75,
+   "age": 1,
+   "polerisk_1yr": 7.856938139746056e-05,
+   "polerisk_10yr": 0.002013600003417529,
+   "ofgem_1yr": 0.01723227312230218,
+   "package_1yr": 0.01723227312230218
+  },
+  {
+   "strength": 0.75,
+   "age": 25,
+   "polerisk_1yr": 0.0002226790537662065,
+   "polerisk_10yr": 0.03892373750752824,
+   "ofgem_1yr": 0.01723227312230218,
+   "package_1yr": 0.01723227312230218
+  },
+  {
+   "strength": 0.75,
+   "age": 60,
+   "polerisk_1yr": 0.000636796221120026,
+   "polerisk_10yr": 0.04631370868527454,
+   "ofgem_1yr": 0.0405051649250272,
+   "package_1yr": 0.0405051649250272
+  },
+  {
+   "strength": 0.5,
+   "age": 1,
+   "polerisk_1yr": 0.001975632310353135,
+   "polerisk_10yr": 0.4952863478052725,
+   "ofgem_1yr": 0.04477503831295999,
+   "package_1yr": 0.04477503831295999
+  },
+  {
+   "strength": 0.5,
+   "age": 25,
+   "polerisk_1yr": 0.0012745045766091646,
+   "polerisk_10yr": 0.4783760495587857,
+   "ofgem_1yr": 0.04477503831295999,
+   "package_1yr": 0.04477503831295999
+  },
+  {
+   "strength": 0.5,
+   "age": 60,
+   "polerisk_1yr": 0.0017105518955410248,
+   "polerisk_10yr": 0.4120752942886549,
+   "ofgem_1yr": 0.07904964707260637,
+   "package_1yr": 0.07904964707260637
+  },
+  {
+   "strength": 0.35,
+   "age": 1,
+   "polerisk_1yr": 0.010647117311415348,
+   "polerisk_10yr": 0.9759995813123188,
+   "ofgem_1yr": 0.04477503831295999,
+   "package_1yr": 0.04477503831295999
+  },
+  {
+   "strength": 0.35,
+   "age": 25,
+   "polerisk_1yr": 0.008934824741580255,
+   "polerisk_10yr": 0.901382768157191,
+   "ofgem_1yr": 0.04477503831295999,
+   "package_1yr": 0.04477503831295999
+  },
+  {
+   "strength": 0.35,
+   "age": 60,
+   "polerisk_1yr": 0.009620784684335639,
+   "polerisk_10yr": 0.8363303672857126,
+   "ofgem_1yr": 0.07904964707260637,
+   "package_1yr": 0.07904964707260637
+  }
+ ],
+ "rank": {
+  "probability only": {
+   "spearman": 0.7834196707392466,
+   "top10": 0.5022
+  },
+  "probability only, ten year": {
+   "spearman": 0.8372368842607778,
+   "top10": 0.6331
+  },
+  "risk in dollars": {
+   "spearman": 0.7746745095174347,
+   "top10": 0.6129
+  },
+  "risk in dollars, ten year": {
+   "spearman": 0.7562443237161808,
+   "top10": 0.5378
+  },
+  "CNAIM risk against polerisk net benefit": {
+   "spearman": 0.6853787238763567,
+   "top10": 0.5394
+  },
+  "package as shipped, ten year risk": {
+   "spearman": 0.8906939407461069,
+   "top10": 0.6995
+  },
+  "ten year risk, looser bands": {
+   "spearman": 0.7152774769321237,
+   "top10": 0.5371
+  },
+  "ten year risk, tighter bands": {
+   "spearman": 0.7970105609045643,
+   "top10": 0.5357
+  }
+ },
+ "action_on_cnaim_top10": {
+  "treat": 0.353,
+  "inspect": 0.3,
+  "reinforce": 0.247,
+  "wait": 0.09,
+  "revisit": 0.01
+ }
+}
