@@ -104,6 +104,8 @@ pip install ".[dev]"    # needs a Rust toolchain
 pytest
 ```
 
+Build wheels with `python scripts/build_wheel.py`. Rust stores the build machine's folder names in compiled files, so a plain build would publish them. The script strips them and fails if any are left.
+
 The calculation exists twice. `rust/` is the fast version and `engine.py` is the reference. The tests require them to agree.
 
 MIT license.

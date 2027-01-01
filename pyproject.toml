@@ -33,6 +33,12 @@ module-name = "polerisk._core"
 python-source = "src"
 strip = true
 include = [{ path = "LICENSE", format = "sdist" }]
+exclude = ["**/__pycache__/**", "**/*.pyc"]
+
+# the bill of materials records the folder the wheel was built in
+[tool.maturin.sbom]
+rust = false
+auditwheel = false
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
