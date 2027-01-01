@@ -5,13 +5,13 @@ Test weather API integration with pole health assessment.
 """
 
 import sys
+from pathlib import Path
 import os
 from datetime import datetime
 import pandas as pd
 import logging
 
-# Add project root to path
-sys.path.append("/Users/k.jones/Documents/moisture")
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from polerisk.weather import (
     OpenWeatherMapProvider,

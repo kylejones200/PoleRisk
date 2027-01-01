@@ -9,10 +9,10 @@ from datetime import datetime, timedelta
 import random
 import os
 import sys
+from pathlib import Path
 import logging
 
-# Add the project root to Python path
-sys.path.append("/Users/k.jones/Documents/moisture")
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from polerisk.pole_health.enhanced_models import (
     StructuralInspection,

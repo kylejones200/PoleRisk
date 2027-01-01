@@ -5,13 +5,14 @@ Database migration script - convert CSV data to database backend.
 """
 
 import sys
+from pathlib import Path
 import os
 import pandas as pd
 from datetime import datetime
 import logging
 
 # Add project root to path
-sys.path.append('/Users/k.jones/Documents/moisture')
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from polerisk.database.models import (
     DatabaseManager, PoleDataAccess, Pole, SoilSample, 
