@@ -1,6 +1,6 @@
 # Time Series WIP Integration Summary
 
-Successfully integrated enhanced visualization utilities and ensemble forecasting from `/Users/kylejonespatricia/time_series/WIP` into the polerisk codebase.
+Successfully integrated enhanced visualization utilities and ensemble forecasting from `time_series/WIP` into the polerisk codebase.
 
 ## Changes Made
 
@@ -172,7 +172,7 @@ Optional enhancements:
 
 ## References
 
-- Source: `/Users/kylejonespatricia/time_series/WIP`
+- Source: `time_series/WIP`
 - Visualization utilities: `visualization/visualization.py`
 - Ensemble approach: `Refined_Ensemble_Models_For_Time_Series.md`
 - Darts utilities: `utilities/code/refactored_darts_forecasting.py` (not yet integrated)
