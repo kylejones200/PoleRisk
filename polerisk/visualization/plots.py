@@ -25,7 +25,7 @@ import signalplot
 signalplot.apply()
 
 from .._types import Frame
-from ..adapters.plots import to_pandas_for_plots
+from ..adapters.plots import to_pandas
 
 logger = logging.getLogger(__name__)
 
@@ -45,7 +45,7 @@ def plot_time_series(df: Frame, output_dir: str = "Analysis") -> str:
     output_path.parent.mkdir(parents=True, exist_ok=True)
 
     # Convert to pandas at matplotlib boundary (adapter)
-    df_pd = to_pandas_for_plots(df)
+    df_pd = to_pandas(df)
 
     # Set date as index if it exists as a column
     if "date" in df_pd.columns and "date" not in df_pd.index.names:
@@ -127,7 +127,7 @@ def plot_scatter(df: Frame, output_dir: str = "Analysis") -> str:
     )
 
     # Convert to pandas at matplotlib boundary (adapter)
-    valid_data_pd = to_pandas_for_plots(valid_data)
+    valid_data_pd = to_pandas(valid_data)
 
     # Create scatter plot
     plt.figure(figsize=(8, 8))
@@ -184,7 +184,7 @@ def plot_distributions(df: Frame, output_dir: str = "Analysis") -> str:
     output_path.parent.mkdir(parents=True, exist_ok=True)
 
     # Convert to pandas at matplotlib boundary (adapter)
-    df_pd = to_pandas_for_plots(df)
+    df_pd = to_pandas(df)
 
     plt.figure(figsize=(12, 6))
 
@@ -234,7 +234,7 @@ def plot_vegetation_terrain_analysis(df: Frame, output_dir: str = "Analysis") ->
     output_path.parent.mkdir(parents=True, exist_ok=True)
 
     # Convert to pandas at matplotlib boundary (adapter)
-    df_pd = to_pandas_for_plots(df)
+    df_pd = to_pandas(df)
 
     # Create figure with two subplots
     fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(15, 6))

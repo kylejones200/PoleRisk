@@ -20,7 +20,7 @@ warnings.filterwarnings("ignore")
 signalplot.apply()
 
 from .._types import Frame
-from ..adapters.plots import to_pandas_for_plots
+from ..adapters.plots import to_pandas
 
 # Keep pandas import for adapter boundary (date checking)
 try:
@@ -179,7 +179,7 @@ class PoleHealthVisualizer:
         if "maintenance_priority" in df.columns:
             # Use Polars group_by for counts
             priority_counts_df = df.group_by("maintenance_priority").agg(
-                pl.count().alias("count")
+                pl.len().alias("count")
             )
             priority_counts_dict = {
                 row["maintenance_priority"]: row["count"]
@@ -668,7 +668,7 @@ class PoleHealthVisualizer:
             return None
 
         # Convert to pandas at matplotlib boundary (adapter)
-        soil_history_pd = to_pandas_for_plots(soil_history)
+        soil_history_pd = to_pandas(soil_history)
 
         # Ensure date is datetime
         if not pd.api.types.is_datetime64_any_dtype(soil_history_pd["sample_date"]):

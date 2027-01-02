@@ -357,7 +357,7 @@ def create_weather_features(
         )
 
         # Growing degree days (assuming base temp of 10°C)
-        exprs.append(((temp_col - 10).clip(lower_bound=0)).cumsum().alias("gdd"))
+        exprs.append(((temp_col - 10).clip(lower_bound=0)).cum_sum().alias("gdd"))
 
         # Freezing days
         exprs.append((temp_col < 0).cast(pl.Int64).alias("is_freezing"))
