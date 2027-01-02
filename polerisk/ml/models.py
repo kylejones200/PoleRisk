@@ -36,7 +36,6 @@ from pathlib import Path
 import warnings
 
 from .._types import Frame
-from ..adapters.sklearn import to_numpy_for_sklearn
 
 warnings.filterwarnings("ignore")
 

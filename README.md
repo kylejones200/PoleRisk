@@ -91,101 +91,54 @@ uv sync --extra all
 ## Quick Start
 
 ```python
-import polerisk
+from datetime import datetime
 
-# Load your pole data
-poles = polerisk.load_data('pole_inventory.csv')
-
-# Assess risk for all poles
-risk_assessment = polerisk.assess_risk(poles)
-
-# Get high-risk poles
-high_risk = risk_assessment[risk_assessment['risk_score'] > 0.7]
-
-# Generate maintenance schedule
-schedule = polerisk.optimize_maintenance(
-    high_risk,
-    budget=100000,
-    time_horizon='1year'
+from polerisk import (
+    MaintenanceScheduler,
+    PoleHealthAssessment,
+    PoleInfo,
+    PoleRiskScorer,
+    SoilSample,
 )
 
-# Export results
-schedule.to_csv('maintenance_plan.csv')
-polerisk.generate_report(schedule, output='report.html')
+pole = PoleInfo(
+    pole_id="P-001",
+    latitude=29.76,
+    longitude=-95.37,
+    pole_type="wood",
+    material="Southern Pine",
+    height_ft=45,
+    install_date=datetime(1985, 6, 1),
+    voltage_class="distribution",
+    structure_type="tangent",
+)
+samples = [
+    SoilSample(
+        pole_id="P-001",
+        sample_date=datetime(2025, 3, 1),
+        depth_inches=12,
+        moisture_content=0.38,
+        ph=5.1,
+        bearing_capacity=110,
+    )
+]
+
+# Health scores run 0-100 (higher is better); risk scores run 0-1 (higher is worse)
+metrics = PoleHealthAssessment().assess_pole_health(pole, samples)
+risk = PoleRiskScorer().calculate_comprehensive_risk_score(pole, metrics)
+print(metrics.overall_health_score, metrics.maintenance_priority)
+print(risk["composite_risk"])
+
+# Schedule work across a fleet; the schedule is a Polars DataFrame
+scheduler = MaintenanceScheduler()
+schedule = scheduler.create_maintenance_schedule([(pole, metrics)])
+report = scheduler.generate_maintenance_report(schedule, budget_limit=100_000)
+schedule.write_csv("maintenance_plan.csv")
 ```
 
-## Core Features
-
-### Risk Analysis
-```python
-# Calculate failure probability
-risk_scores = polerisk.calculate_risk(
-    poles,
-    factors=['age', 'material', 'weather_exposure', 'load'],
-    weights='auto'  # or specify custom weights
-)
-
-# Identify critical infrastructure
-critical = polerisk.identify_critical_poles(
-    poles,
-    criteria=['customer_impact', 'replacement_cost', 'failure_risk']
-)
-```
-
-### Predictive Modeling
-```python
-# Train a failure prediction model
-model = polerisk.train_model(
-    historical_data,
-    target='failure_within_year',
-    model_type='random_forest'
-)
-
-# Predict failures
-predictions = model.predict(current_poles)
-
-# Evaluate model performance
-metrics = model.evaluate(test_data)
-# Accuracy available in metrics dictionary
-accuracy = metrics['accuracy']
-```
-
-### Geospatial Analysis
-```python
-# Create risk heat map
-risk_map = polerisk.create_risk_map(
-    poles,
-    base_map='openstreetmap',
-    cluster_radius=5  # km
-)
-
-# Export interactive map
-risk_map.save('pole_risk_map.html')
-
-# Find poles in high-risk zones
-zones = polerisk.identify_risk_zones(poles, threshold=0.8)
-```
-
-### Maintenance Optimization
-```python
-# Optimize maintenance schedule
-optimal_plan = polerisk.optimize_maintenance(
-    poles,
-    budget=500000,
-    constraints={
-        'max_poles_per_month': 100,
-        'min_risk_threshold': 0.6,
-        'region_balance': True
-    }
-)
-
-# Calculate ROI
-roi = polerisk.calculate_roi(
-    optimal_plan,
-    avoided_failures=estimated_failures,
-    failure_cost=avg_failure_cost
-)
-```
+`polerisk.load_data(path)` reads an inventory file into a Polars `LazyFrame`.
+Runnable scripts for failure modes, inspection modelling and anomaly detection are in
+[examples](https://github.com/kylejones200/polerisk/tree/main/examples).
 
 ## Data Requirements
 

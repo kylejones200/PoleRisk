@@ -1,15 +1,16 @@
 """
-Machine Learning module for soil moisture analysis.
+Machine Learning module for pole risk analysis.
 
 This module provides machine learning capabilities including:
-- Soil moisture prediction models
+- Pole failure and health score models
 - Anomaly detection
 - Time series forecasting
 - Feature engineering
 """
 
 from .models import (
-    SoilMoisturePredictor,
+    PoleFailurePredictionModel,
+    PoleHealthScorePredictor,
     AnomalyDetector,
     TimeSeriesForecaster,
 )
@@ -20,7 +21,8 @@ from .features import (
 )
 
 __all__ = [
-    "SoilMoisturePredictor",
+    "PoleFailurePredictionModel",
+    "PoleHealthScorePredictor",
     "AnomalyDetector",
     "TimeSeriesForecaster",
     "FeatureEngineer",

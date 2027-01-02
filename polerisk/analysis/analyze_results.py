@@ -17,7 +17,7 @@ from typing import Optional
 import logging
 
 from .._types import Frame
-from ..adapters.plots import to_pandas_for_plots
+from ..adapters.plots import to_pandas
 
 logger = logging.getLogger(__name__)
 
@@ -64,7 +64,7 @@ def plot_results(df: Frame, output_file: Optional[Path] = None):
         output_file: Optional path to save the plot
     """
     # Convert to pandas for matplotlib (adapter boundary)
-    df_pd = to_pandas_for_plots(df)
+    df_pd = to_pandas(df)
 
     plt.figure(figsize=(12, 6))
 

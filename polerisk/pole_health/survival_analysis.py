@@ -8,6 +8,7 @@ predictions to align with capital planning cycles.
 
 import numpy as np
 import pandas as pd
+from scipy.integrate import trapezoid
 from typing import Dict, List, Optional, Tuple, Union
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
@@ -218,7 +219,7 @@ class SurvivalAnalysisModel:
 
         if len(conditional_survival_future) > 0:
             # Expected RUL (mean of conditional survival)
-            expected_rul = np.trapz(conditional_survival_future, future_ages)
+            expected_rul = trapezoid(conditional_survival_future, future_ages)
 
             # Median RUL (age where survival = 0.5)
             median_rul = np.interp(

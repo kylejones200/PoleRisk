@@ -25,6 +25,7 @@ classifiers = [
 requires-python = ">=3.12"
 dependencies = [
     "numpy>=1.21.0",
+    "pandas>=1.3.0",
     "polars>=1.0.0",
     "matplotlib>=3.4.0",
     "scipy>=1.7.0",
@@ -75,11 +76,21 @@ cloud = [
     "dask>=2021.10.0",
     "apache-airflow>=2.2.0",
 ]
+data = [
+    "h5py>=3.0.0",  # polerisk.data_sources
+    "requests>=2.25.0",  # polerisk.weather
+    "schedule>=1.0.0",  # polerisk.pipeline
+    "sqlalchemy>=1.4.0",  # polerisk.database
+]
 plots = [
     "pandas>=1.3.0",  # Required for matplotlib/seaborn adapters
     "geopandas>=0.10.0",  # Required for geospatial adapters
 ]
 all = [
+    "h5py>=3.0.0",
+    "requests>=2.25.0",
+    "schedule>=1.0.0",
+    "sqlalchemy>=1.4.0",
     "numba>=0.56.0",
     "tensorflow>=2.8.0",
     "torch>=1.10.0",

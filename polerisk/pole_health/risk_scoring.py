@@ -419,7 +419,7 @@ class MaintenanceScheduler:
         # Priority breakdown using Polars group_by
         priority_counts = (
             schedule_df.group_by("maintenance_priority")
-            .agg(pl.count().alias("count"))
+            .agg(pl.len().alias("count"))
             .to_dicts()
         )
         priority_counts_dict = {
@@ -471,7 +471,7 @@ class MaintenanceScheduler:
             .with_columns(
                 # Cumulative sum calculation using Polars
                 pl.col("estimated_cost")
-                .cumsum()
+                .cum_sum()
                 .alias("cumulative_cost")
             )
             .drop("_priority_rank")
@@ -506,7 +506,7 @@ class MaintenanceScheduler:
         # Group by maintenance window using Polars
         timeline_groups = schedule_df.group_by("maintenance_window").agg(
             [
-                pl.count().alias("pole_count"),
+                pl.len().alias("pole_count"),
                 pl.col("estimated_cost").sum().alias("estimated_cost"),
                 pl.col("days_until_action").mean().alias("days_until_action"),
             ]
